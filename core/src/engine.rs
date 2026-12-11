@@ -1,0 +1,876 @@
+//! The engine: one open project, its undo history, the clipboard and audio
+//! I/O. Front ends drive it entirely through string-named commands with JSON
+//! arguments (see `command`) and a few hot-path queries (waveform, playhead,
+//! meters), which keeps the C ABI tiny and identical for every platform.
+
+use crate::audio::{mix, AudioIo};
+use crate::dsp;
+use crate::effects;
+use crate::io;
+use crate::project::{Clip, ClipSet, Project, Track, TrackView};
+use serde_json::{json, Value};
+use std::path::Path;
+use std::sync::Arc;
+
+const MAX_HISTORY: usize = 300;
+
+pub struct Engine {
+    pub project: Project,
+    history: Vec<(Project, String)>,
+    idx: usize,
+    saved_idx: Option<usize>,
+    clipboard: Vec<ClipSet>,
+    clipboard_rate: u32,
+    pub audio: AudioIo,
+    version: u64,
+    rec_start: f64,
+    pub last_error: String,
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+type R = Result<Value, String>;
+
+fn s(v: &Value, k: &str) -> Result<String, String> {
+    v.get(k).and_then(|x| x.as_str()).map(String::from).ok_or_else(|| format!("missing '{k}'"))
+}
+fn f(v: &Value, k: &str) -> Option<f64> {
+    v.get(k).and_then(|x| x.as_f64())
+}
+fn u(v: &Value, k: &str) -> Result<u64, String> {
+    v.get(k).and_then(|x| x.as_u64()).ok_or_else(|| format!("missing '{k}'"))
+}
+fn b(v: &Value, k: &str) -> Option<bool> {
+    v.get(k).and_then(|x| x.as_bool())
+}
+
+impl Engine {
+    pub fn new() -> Engine {
+        let project = Project::default();
+        Engine {
+            history: vec![(project.clone(), "Created new project".into())],
+            project,
+            idx: 0,
+            saved_idx: Some(0),
+            clipboard: vec![],
+            clipboard_rate: 44100,
+            audio: AudioIo::default(),
+            version: 1,
+            rec_start: 0.0,
+            last_error: String::new(),
+        }
+    }
+
+    // ----- history -------------------------------------------------------
+
+    fn sync(&mut self) {
+        self.version += 1;
+        self.audio.set_project(Arc::new(self.project.clone()));
+    }
+
+    /// Record the current project as a new undoable state.
+    fn push(&mut self, desc: impl Into<String>) {
+        self.history.truncate(self.idx + 1);
+        self.history.push((self.project.clone(), desc.into()));
+        if self.history.len() > MAX_HISTORY {
+            self.history.remove(0);
+            self.saved_idx = self.saved_idx.and_then(|i| i.checked_sub(1));
+        }
+        self.idx = self.history.len() - 1;
+        self.sync();
+    }
+
+    /// Fold a non-undoable change (selection, mute, gain...) into the current state.
+    fn amend(&mut self) {
+        self.history[self.idx].0 = self.project.clone();
+        self.sync();
+    }
+
+    fn reset(&mut self, p: Project, desc: &str) {
+        self.audio.stop_playback();
+        self.project = p;
+        self.history = vec![(self.project.clone(), desc.into())];
+        self.idx = 0;
+        self.saved_idx = Some(0);
+        self.sync();
+    }
+
+    // ----- dispatch ------------------------------------------------------
+
+    pub fn command(&mut self, name: &str, a: &Value) -> R {
+        match name {
+            // project / files
+            "new" => {
+                self.reset(Project::default(), "Created new project");
+                Ok(Value::Null)
+            }
+            "open" => {
+                let p = io::load_project(Path::new(&s(a, "path")?))?;
+                self.reset(p, "Opened project");
+                Ok(Value::Null)
+            }
+            "save" => {
+                io::save_project(Path::new(&s(a, "path")?), &self.project)?;
+                self.saved_idx = Some(self.idx);
+                self.version += 1;
+                Ok(Value::Null)
+            }
+            "import" => self.import(&s(a, "path")?),
+            "export" => self.export(a),
+            "set_rate" => {
+                self.project.rate = u(a, "rate")? as u32;
+                self.push("Changed project rate");
+                Ok(Value::Null)
+            }
+
+            // history
+            "undo" => {
+                if self.idx > 0 {
+                    self.idx -= 1;
+                    self.project = self.history[self.idx].0.clone();
+                    self.sync();
+                }
+                Ok(Value::Null)
+            }
+            "redo" => {
+                if self.idx + 1 < self.history.len() {
+                    self.idx += 1;
+                    self.project = self.history[self.idx].0.clone();
+                    self.sync();
+                }
+                Ok(Value::Null)
+            }
+            "goto_history" => {
+                let i = u(a, "index")? as usize;
+                if i < self.history.len() {
+                    self.idx = i;
+                    self.project = self.history[i].0.clone();
+                    self.sync();
+                }
+                Ok(Value::Null)
+            }
+
+            // selection
+            "set_selection" => {
+                let t0 = f(a, "t0").unwrap_or(self.project.sel0).max(0.0);
+                let t1 = f(a, "t1").unwrap_or(self.project.sel1).max(0.0);
+                self.project.sel0 = t0.min(t1);
+                self.project.sel1 = t0.max(t1);
+                self.amend();
+                Ok(Value::Null)
+            }
+            "select_tracks" => {
+                // {ids: [..], exclusive: bool}
+                let ids: Vec<u64> =
+                    a.get("ids").and_then(|v| v.as_array()).map(|v| v.iter().filter_map(|x| x.as_u64()).collect()).unwrap_or_default();
+                let excl = b(a, "exclusive").unwrap_or(true);
+                let toggle = b(a, "toggle").unwrap_or(false);
+                for t in self.project.tracks.iter_mut() {
+                    let hit = ids.contains(&t.id);
+                    if toggle {
+                        if hit {
+                            t.selected = !t.selected;
+                        }
+                    } else if hit {
+                        t.selected = true;
+                    } else if excl {
+                        t.selected = false;
+                    }
+                }
+                self.amend();
+                Ok(Value::Null)
+            }
+            "select_all" => {
+                self.project.tracks.iter_mut().for_each(|t| t.selected = true);
+                self.project.sel0 = 0.0;
+                self.project.sel1 = self.project.duration();
+                self.amend();
+                Ok(Value::Null)
+            }
+            "select_none" => {
+                self.project.tracks.iter_mut().for_each(|t| t.selected = false);
+                self.project.sel1 = self.project.sel0;
+                self.amend();
+                Ok(Value::Null)
+            }
+
+            // editing
+            "cut" => self.edit_cut(false),
+            "split_cut" => self.edit_cut(true),
+            "copy" => {
+                self.copy_sel();
+                Ok(Value::Null)
+            }
+            "paste" => self.paste(),
+            "delete" => self.each_sel("Deleted", |t, a, b| t.delete(a, b), true),
+            "split_delete" => self.each_sel("Split-deleted", |t, a, b| t.split_delete(a, b), false),
+            "silence" => self.each_sel("Silenced", |t, a, b| t.process(a, b, |d, _, _| d.fill(0.0)), false),
+            "trim" => self.each_sel("Trimmed", |t, a, b| t.trim(a, b), false),
+            "split" => self.each_sel_any("Split", |t, a, b| {
+                t.split_at(a);
+                if b > a {
+                    t.split_at(b);
+                }
+            }),
+            "join" => self.each_sel("Joined", |t, a, b| t.join(a, b), false),
+            "duplicate" => self.duplicate(false),
+            "split_new" => self.duplicate(true),
+
+            // tracks
+            "add_track" => {
+                let ch = u(a, "channels").unwrap_or(1).clamp(1, 2) as usize;
+                let name = self.project.unique_name(if ch == 2 { "Audio" } else { "Audio" });
+                self.project.tracks.iter_mut().for_each(|t| t.selected = false);
+                let t = self.project.add_track(&name, ch);
+                t.selected = true;
+                let id = t.id;
+                self.push(format!("Added new {} track", if ch == 2 { "stereo" } else { "mono" }));
+                Ok(json!({ "id": id }))
+            }
+            "remove_tracks" => {
+                let ids: Vec<u64> = match a.get("id").and_then(|v| v.as_u64()) {
+                    Some(id) => vec![id],
+                    None => self.project.tracks.iter().filter(|t| t.selected).map(|t| t.id).collect(),
+                };
+                if ids.is_empty() {
+                    return Ok(Value::Null);
+                }
+                self.project.tracks.retain(|t| !ids.contains(&t.id));
+                self.push("Removed track");
+                Ok(Value::Null)
+            }
+            "set_track" => self.set_track(a),
+            "move_track" => {
+                let id = u(a, "id")?;
+                let to = a.get("to").and_then(|v| v.as_str()).unwrap_or("down");
+                let n = self.project.tracks.len();
+                if let Some(i) = self.project.tracks.iter().position(|t| t.id == id) {
+                    let j = match to {
+                        "up" => i.saturating_sub(1),
+                        "top" => 0,
+                        "bottom" => n - 1,
+                        _ => (i + 1).min(n - 1),
+                    };
+                    let t = self.project.tracks.remove(i);
+                    self.project.tracks.insert(j, t);
+                    self.push("Moved track");
+                }
+                Ok(Value::Null)
+            }
+            "mix_and_render" => self.mix_and_render(),
+            "stereo_to_mono" => {
+                let mut any = false;
+                for t in self.project.selected_mut().filter(|t| t.nchannels == 2) {
+                    t.clips = t.clips.iter().map(|c| c.adapt(1)).collect();
+                    t.nchannels = 1;
+                    any = true;
+                }
+                if any {
+                    self.push("Converted stereo to mono");
+                }
+                Ok(Value::Null)
+            }
+            "make_stereo" => {
+                let mut any = false;
+                for t in self.project.selected_mut().filter(|t| t.nchannels == 1) {
+                    t.clips = t.clips.iter().map(|c| c.adapt(2)).collect();
+                    t.nchannels = 2;
+                    any = true;
+                }
+                if any {
+                    self.push("Converted mono to stereo");
+                }
+                Ok(Value::Null)
+            }
+
+            // effects
+            "effect" => {
+                let id = s(a, "id")?;
+                let args = a.get("args").cloned().unwrap_or(Value::Null);
+                let mut p = self.project.clone();
+                let desc = effects::apply(&mut p, &id, &args)?;
+                self.project = p;
+                self.push(desc);
+                Ok(Value::Null)
+            }
+            "preview" => {
+                let id = s(a, "id")?;
+                let args = a.get("args").cloned().unwrap_or(Value::Null);
+                let mut p = self.project.clone();
+                let t0 = p.sel0;
+                // Only process the first few seconds, like a typical preview.
+                if p.sel1 - p.sel0 > 6.0 {
+                    p.sel1 = p.sel0 + 6.0;
+                }
+                effects::apply(&mut p, &id, &args)?;
+                let t1 = if p.sel1 > t0 { p.sel1 } else { t0 + 6.0 };
+                self.audio.set_project(Arc::new(p));
+                self.audio.play(t0, t1, false)?;
+                Ok(Value::Null)
+            }
+
+            // transport
+            "play" => {
+                self.audio.set_project(Arc::new(self.project.clone()));
+                let t0 = f(a, "t0").unwrap_or(self.project.sel0);
+                let t1 = f(a, "t1").unwrap_or(0.0);
+                self.audio.play(t0, t1, b(a, "loop").unwrap_or(false))?;
+                Ok(Value::Null)
+            }
+            "stop" => {
+                if self.audio.shared.recording.load(std::sync::atomic::Ordering::Relaxed) {
+                    return self.stop_record();
+                }
+                self.audio.stop_playback();
+                self.audio.set_project(Arc::new(self.project.clone()));
+                Ok(Value::Null)
+            }
+            "pause" => {
+                let p = &self.audio.shared.paused;
+                p.store(!p.load(std::sync::atomic::Ordering::Relaxed), std::sync::atomic::Ordering::Relaxed);
+                Ok(Value::Null)
+            }
+            "record" => {
+                self.rec_start = f(a, "t0").unwrap_or(self.project.sel0);
+                self.audio.start_recording()?;
+                // Play existing tracks while recording (overdub).
+                self.audio.set_project(Arc::new(self.project.clone()));
+                let _ = self.audio.play(self.rec_start, 0.0, false);
+                Ok(Value::Null)
+            }
+
+            other => Err(format!("Unknown command '{other}'")),
+        }
+    }
+
+    pub fn query(&mut self, name: &str, a: &Value) -> R {
+        match name {
+            "state" => Ok(self.state()),
+            "catalog" => Ok(serde_json::to_value(effects::catalog()).unwrap()),
+            "history" => Ok(json!({
+                "index": self.idx,
+                "entries": self.history.iter().map(|(_, d)| d).collect::<Vec<_>>(),
+            })),
+            "selection_peak" => {
+                let (a0, b0) = self.project.sel_samples();
+                let pk = self.project.tracks.iter().filter(|t| t.selected).map(|t| t.peak(a0, b0)).fold(0.0f32, f32::max);
+                Ok(json!({ "peak": pk }))
+            }
+            "spectrum" => {
+                let size = a.get("size").and_then(|v| v.as_u64()).unwrap_or(4096).clamp(128, 65536) as usize;
+                let (a0, b0) = self.project.sel_samples();
+                let tr: Vec<&Track> = self.project.tracks.iter().filter(|t| t.selected).collect();
+                if tr.is_empty() || b0 <= a0 {
+                    return Err("Select some audio to analyze.".into());
+                }
+                let n = (b0 - a0) as usize;
+                let mut mono = vec![0.0f32; n];
+                let mut k = 0.0;
+                for t in &tr {
+                    for c in t.render(a0, b0) {
+                        mono.iter_mut().zip(&c).for_each(|(m, v)| *m += v);
+                        k += 1.0;
+                    }
+                }
+                mono.iter_mut().for_each(|m| *m /= k);
+                Ok(json!({ "rate": self.project.rate, "size": size, "db": dsp::spectrum(&mono, size) }))
+            }
+            "measure" => {
+                let (a0, b0) = self.project.sel_samples();
+                let mut out = vec![];
+                for t in self.project.tracks.iter().filter(|t| t.selected) {
+                    let data = t.render(a0.max(t.start()), b0.min(t.end()));
+                    let n: usize = data.iter().map(|c| c.len()).sum();
+                    if n == 0 {
+                        continue;
+                    }
+                    let pk = data.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+                    let rms = (data.iter().flatten().map(|v| (*v as f64).powi(2)).sum::<f64>() / n as f64).sqrt();
+                    let dc = data.iter().flatten().map(|v| *v as f64).sum::<f64>() / n as f64;
+                    out.push(json!({
+                        "track": t.name,
+                        "peak_db": 20.0 * (pk.max(1e-10) as f64).log10(),
+                        "rms_db": 20.0 * rms.max(1e-10).log10(),
+                        "dc": dc,
+                    }));
+                }
+                Ok(Value::Array(out))
+            }
+            "find_clipping" => {
+                let rate = self.project.rate as f64;
+                let (a0, b0) = self.project.sel_samples();
+                let mut out = vec![];
+                for t in self.project.tracks.iter().filter(|t| t.selected) {
+                    for c in &t.clips {
+                        let s = a0.max(c.start);
+                        let e = b0.min(c.end());
+                        let mut run = 0usize;
+                        for i in s..e {
+                            let clip = c.channels.iter().any(|ch| ch.data[(i - c.start) as usize].abs() >= 0.9999);
+                            run = if clip { run + 1 } else { 0 };
+                            if run == 3 {
+                                out.push(json!({ "track": t.name, "time": (i - 2) as f64 / rate }));
+                            }
+                        }
+                    }
+                }
+                Ok(Value::Array(out))
+            }
+            other => Err(format!("Unknown query '{other}'")),
+        }
+    }
+
+    pub fn state(&self) -> Value {
+        let p = &self.project;
+        let r = p.rate as f64;
+        let sh = &self.audio.shared;
+        use std::sync::atomic::Ordering::Relaxed;
+        json!({
+            "rate": p.rate,
+            "sel0": p.sel0,
+            "sel1": p.sel1,
+            "duration": p.duration(),
+            "version": self.version,
+            "can_undo": self.idx > 0,
+            "can_redo": self.idx + 1 < self.history.len(),
+            "undo_desc": self.history[self.idx].1,
+            "redo_desc": self.history.get(self.idx + 1).map(|h| h.1.clone()).unwrap_or_default(),
+            "dirty": self.saved_idx != Some(self.idx),
+            "playing": sh.playing.load(Relaxed),
+            "paused": sh.paused.load(Relaxed),
+            "recording": sh.recording.load(Relaxed),
+            "clipboard": !self.clipboard.is_empty(),
+            "tracks": p.tracks.iter().map(|t| json!({
+                "id": t.id,
+                "name": t.name,
+                "channels": t.nchannels,
+                "gain_db": t.gain_db,
+                "pan": t.pan,
+                "mute": t.mute,
+                "solo": t.solo,
+                "selected": t.selected,
+                "view": t.view,
+                "clips": t.clips.iter().map(|c| json!({"start": c.start as f64 / r, "end": c.end() as f64 / r})).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+        })
+    }
+
+    // ----- helpers -------------------------------------------------------
+
+    fn import(&mut self, path: &str) -> R {
+        let dec = io::import_audio(Path::new(path))?;
+        if self.project.tracks.is_empty() {
+            self.project.rate = dec.rate;
+        }
+        let chans: Vec<Vec<f32>> =
+            dec.channels.iter().map(|c| dsp::resample_rate(c, dec.rate, self.project.rate)).collect();
+        let stem = Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or("Imported").to_string();
+        let name = self.project.unique_name(&stem);
+        let nch = chans.len();
+        let t = self.project.add_track(&name, nch);
+        t.clips.push(Clip::new(0, chans));
+        let id = t.id;
+        self.push(format!("Imported '{stem}'"));
+        Ok(json!({ "id": id }))
+    }
+
+    fn export(&mut self, a: &Value) -> R {
+        let path = s(a, "path")?;
+        let bits = a.get("bits").and_then(|v| v.as_u64()).unwrap_or(16) as u16;
+        let sel_only = b(a, "selection").unwrap_or(false);
+        let p = &self.project;
+        let mut src = p.clone();
+        let (a0, b0) = if sel_only {
+            src.tracks.retain(|t| t.selected);
+            p.sel_samples()
+        } else {
+            (0, p.end_samples())
+        };
+        if b0 <= a0 || src.tracks.is_empty() {
+            return Err("There is no audio to export.".into());
+        }
+        let n = (b0 - a0) as usize;
+        let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+        mix(&src, a0, n, &mut l, &mut r);
+        let stereo = src.tracks.iter().any(|t| t.nchannels == 2 || t.pan != 0.0);
+        let chans = if stereo { vec![l, r] } else { vec![l] };
+        io::export_wav(Path::new(&path), p.rate, &chans, bits)?;
+        Ok(Value::Null)
+    }
+
+    fn copy_sel(&mut self) -> bool {
+        let (a, b) = self.project.sel_samples();
+        if b <= a || !self.project.has_selected() {
+            return false;
+        }
+        self.clipboard = self.project.tracks.iter().filter(|t| t.selected).map(|t| t.copy(a, b)).collect();
+        self.clipboard_rate = self.project.rate;
+        true
+    }
+
+    fn edit_cut(&mut self, split: bool) -> R {
+        if !self.copy_sel() {
+            return Ok(Value::Null);
+        }
+        let (a, b) = self.project.sel_samples();
+        for t in self.project.selected_mut() {
+            if split {
+                t.split_delete(a, b)
+            } else {
+                t.delete(a, b)
+            }
+        }
+        if !split {
+            self.project.sel1 = self.project.sel0;
+        }
+        self.push(if split { "Split-cut to the clipboard" } else { "Cut to the clipboard" });
+        Ok(Value::Null)
+    }
+
+    fn each_sel(&mut self, desc: &str, mut op: impl FnMut(&mut Track, i64, i64), collapse: bool) -> R {
+        let (a, b) = self.project.sel_samples();
+        if b <= a || !self.project.has_selected() {
+            return Ok(Value::Null);
+        }
+        for t in self.project.selected_mut() {
+            op(t, a, b);
+        }
+        if collapse {
+            self.project.sel1 = self.project.sel0;
+        }
+        self.push(format!("{desc} {:.2} seconds", (b - a) as f64 / self.project.rate as f64));
+        Ok(Value::Null)
+    }
+
+    fn each_sel_any(&mut self, desc: &str, mut op: impl FnMut(&mut Track, i64, i64)) -> R {
+        let (a, b) = self.project.sel_samples();
+        if !self.project.has_selected() {
+            return Ok(Value::Null);
+        }
+        for t in self.project.selected_mut() {
+            op(t, a, b);
+        }
+        self.push(desc);
+        Ok(Value::Null)
+    }
+
+    fn paste(&mut self) -> R {
+        if self.clipboard.is_empty() {
+            return Ok(Value::Null);
+        }
+        let mut sets = self.clipboard.clone();
+        if self.clipboard_rate != self.project.rate {
+            let (from, to) = (self.clipboard_rate, self.project.rate);
+            for s in sets.iter_mut() {
+                s.len = (s.len as f64 * to as f64 / from as f64).round() as i64;
+                for c in s.clips.iter_mut() {
+                    let data = c.channels.iter().map(|ch| dsp::resample_rate(&ch.data, from, to)).collect();
+                    *c = Clip::new((c.start as f64 * to as f64 / from as f64).round() as i64, data);
+                }
+            }
+        }
+        let (a, b) = self.project.sel_samples();
+        let len = sets.iter().map(|s| s.len).max().unwrap_or(0);
+        let ids: Vec<u64> = self.project.tracks.iter().filter(|t| t.selected).map(|t| t.id).collect();
+        let mut si = 0;
+        for id in &ids {
+            let t = self.project.track_mut(*id).unwrap();
+            if b > a {
+                t.delete(a, b);
+            }
+            t.insert(a, &sets[si.min(sets.len() - 1)]);
+            si += 1;
+        }
+        // Extra clipboard tracks (or no selected tracks) become new tracks.
+        while si < sets.len() {
+            let set = sets[si].clone();
+            let name = self.project.unique_name("Audio");
+            let t = self.project.add_track(&name, set.nchannels);
+            for c in &set.clips {
+                t.clips.push(c.clone().shifted(a));
+            }
+            t.selected = true;
+            si += 1;
+        }
+        self.project.sel1 = self.project.to_secs(a + len);
+        self.push("Pasted from the clipboard");
+        Ok(Value::Null)
+    }
+
+    fn duplicate(&mut self, remove: bool) -> R {
+        let (a, b) = self.project.sel_samples();
+        if b <= a {
+            return Ok(Value::Null);
+        }
+        let srcs: Vec<(String, usize, ClipSet)> =
+            self.project.tracks.iter().filter(|t| t.selected).map(|t| (t.name.clone(), t.nchannels, t.copy(a, b))).collect();
+        if remove {
+            for t in self.project.selected_mut() {
+                t.split_delete(a, b);
+            }
+        }
+        for (name, nch, set) in srcs {
+            let t = self.project.add_track(&name, nch);
+            t.clips = set.clips.into_iter().map(|c| c.shifted(a)).collect();
+        }
+        self.push(if remove { "Split to new track" } else { "Duplicated" });
+        Ok(Value::Null)
+    }
+
+    fn set_track(&mut self, a: &Value) -> R {
+        let id = u(a, "id")?;
+        let t = self.project.track_mut(id).ok_or("No such track")?;
+        let mut undoable = None;
+        if let Some(n) = a.get("name").and_then(|v| v.as_str()) {
+            t.name = n.to_string();
+            undoable = Some("Renamed track");
+        }
+        if let Some(v) = f(a, "gain_db") {
+            t.gain_db = v.clamp(-36.0, 36.0) as f32;
+        }
+        if let Some(v) = f(a, "pan") {
+            t.pan = v.clamp(-1.0, 1.0) as f32;
+        }
+        if let Some(v) = b(a, "mute") {
+            t.mute = v;
+        }
+        if let Some(v) = b(a, "solo") {
+            t.solo = v;
+        }
+        if let Some(v) = a.get("view").and_then(|v| v.as_str()) {
+            t.view = if v == "spectrogram" { TrackView::Spectrogram } else { TrackView::Waveform };
+        }
+        if let Some(d) = undoable {
+            self.push(d);
+        } else {
+            self.amend();
+        }
+        Ok(Value::Null)
+    }
+
+    fn mix_and_render(&mut self) -> R {
+        let mut src = self.project.clone();
+        src.tracks.retain(|t| t.selected);
+        if src.tracks.is_empty() {
+            return Ok(Value::Null);
+        }
+        src.tracks.iter_mut().for_each(|t| {
+            t.mute = false;
+            t.solo = false;
+        });
+        let start = src.tracks.iter().map(|t| t.start()).min().unwrap_or(0);
+        let end = src.end_samples();
+        let n = (end - start).max(0) as usize;
+        let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+        mix(&src, start, n, &mut l, &mut r);
+        let stereo = src.tracks.iter().any(|t| t.nchannels == 2 || t.pan != 0.0);
+        let pos = self.project.tracks.iter().position(|t| t.selected).unwrap();
+        self.project.tracks.retain(|t| !t.selected);
+        let id = self.project.next_id;
+        self.project.next_id += 1;
+        let mut t = Track::new(id, "Mix", if stereo { 2 } else { 1 });
+        t.clips.push(Clip::new(start, if stereo { vec![l, r] } else { vec![l] }));
+        t.selected = true;
+        self.project.tracks.insert(pos.min(self.project.tracks.len()), t);
+        self.push("Rendered all tracks into new track");
+        Ok(Value::Null)
+    }
+
+    fn stop_record(&mut self) -> R {
+        self.audio.stop_playback();
+        let Some((rate, chans)) = self.audio.stop_recording() else { return Ok(Value::Null) };
+        if chans.is_empty() || chans[0].is_empty() {
+            return Ok(Value::Null);
+        }
+        if self.project.tracks.is_empty() {
+            self.project.rate = rate;
+        }
+        let chans: Vec<Vec<f32>> = chans.iter().map(|c| dsp::resample_rate(c, rate, self.project.rate)).collect();
+        let start = self.project.to_samples(self.rec_start);
+        let name = self.project.unique_name("Recording");
+        let nch = chans.len();
+        self.project.tracks.iter_mut().for_each(|t| t.selected = false);
+        let t = self.project.add_track(&name, nch);
+        t.clips.push(Clip::new(start, chans));
+        t.selected = true;
+        let len = t.end() - start;
+        self.project.sel0 = self.rec_start;
+        self.project.sel1 = self.project.to_secs(start + len);
+        self.push("Recorded audio");
+        Ok(Value::Null)
+    }
+
+    // ----- drawing -------------------------------------------------------
+
+    /// Fill per-pixel min/max/rms for one channel of a track. Columns with no
+    /// audio get NaN. `spp` = seconds per pixel.
+    pub fn waveform(&self, id: u64, ch: usize, t0: f64, spp: f64, out_min: &mut [f32], out_max: &mut [f32], out_rms: &mut [f32]) {
+        out_min.fill(f32::NAN);
+        out_max.fill(f32::NAN);
+        out_rms.fill(f32::NAN);
+        let Some(t) = self.project.track(id) else { return };
+        let rate = self.project.rate as f64;
+        let width = out_min.len();
+        for c in &t.clips {
+            let buf = &c.channels[ch.min(c.channels.len() - 1)];
+            let (cs, ce) = (c.start as f64 / rate, c.end() as f64 / rate);
+            let x0 = (((cs - t0) / spp).floor().max(0.0)) as usize;
+            let x1 = (((ce - t0) / spp).ceil().max(0.0) as usize).min(width);
+            for x in x0..x1 {
+                let ta = t0 + x as f64 * spp;
+                let fa = ta * rate - c.start as f64;
+                let fb = fa + spp * rate;
+                if fb <= 0.0 || fa >= buf.len() as f64 {
+                    continue;
+                }
+                if spp * rate < 1.0 {
+                    // Zoomed in past 1 sample per pixel: interpolate.
+                    let p = fa.max(0.0);
+                    let i = p as usize;
+                    if i + 1 >= buf.len() {
+                        let v = buf.data[buf.len() - 1];
+                        (out_min[x], out_max[x], out_rms[x]) = (v, v, 0.0);
+                        continue;
+                    }
+                    let v = buf.data[i] + (buf.data[i + 1] - buf.data[i]) * (p - i as f64) as f32;
+                    (out_min[x], out_max[x], out_rms[x]) = (v, v, 0.0);
+                } else {
+                    let (mn, mx, sq, n) = buf.range_stats(fa.max(0.0) as usize, fb.ceil() as usize);
+                    if n > 0 {
+                        out_min[x] = if out_min[x].is_nan() { mn } else { out_min[x].min(mn) };
+                        out_max[x] = if out_max[x].is_nan() { mx } else { out_max[x].max(mx) };
+                        out_rms[x] = (sq / n as f32).sqrt();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Spectrogram: `out` is height*width dB values, row-major, top row = highest freq.
+    pub fn spectrogram(&self, id: u64, ch: usize, t0: f64, spp: f64, width: usize, height: usize, out: &mut [f32]) {
+        use rustfft::{num_complex::Complex, FftPlanner};
+        out.fill(-120.0);
+        let Some(t) = self.project.track(id) else { return };
+        let rate = self.project.rate as f64;
+        let size = 1024usize;
+        let fft = FftPlanner::<f32>::new().plan_fft_forward(size);
+        let win = dsp::hann(size);
+        let wsum: f32 = win.iter().sum();
+        let mut buf = vec![Complex::new(0.0f32, 0.0); size];
+        let (ts, te) = (t.start(), t.end());
+        for x in 0..width {
+            let center = ((t0 + (x as f64 + 0.5) * spp) * rate) as i64;
+            if center < ts || center >= te {
+                continue;
+            }
+            let a = center - size as i64 / 2;
+            let data = t.render(a, a + size as i64);
+            let d = &data[ch.min(data.len() - 1)];
+            for i in 0..size {
+                buf[i] = Complex::new(d[i] * win[i], 0.0);
+            }
+            fft.process(&mut buf);
+            for y in 0..height {
+                let frac = 1.0 - (y as f64 + 0.5) / height as f64;
+                let bin = ((frac * (size / 2) as f64) as usize).min(size / 2);
+                let mag = buf[bin].norm() * 2.0 / wsum;
+                out[y * width + x] = 20.0 * mag.max(1e-7).log10();
+            }
+        }
+    }
+
+    pub fn poll(&mut self) {
+        self.audio.reap();
+    }
+
+    pub fn recorded_secs(&self) -> f64 {
+        self.audio.recorded_secs()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generate_cut_paste_undo() {
+        let mut e = Engine::new();
+        e.command("add_track", &json!({"channels": 1})).unwrap();
+        e.command("set_selection", &json!({"t0": 0.0, "t1": 1.0})).unwrap();
+        e.command("effect", &json!({"id": "tone", "args": {"freq": 440.0}})).unwrap();
+        assert!((e.project.duration() - 1.0).abs() < 1e-3);
+        e.command("set_selection", &json!({"t0": 0.25, "t1": 0.5})).unwrap();
+        e.command("cut", &json!({})).unwrap();
+        assert!((e.project.duration() - 0.75).abs() < 1e-3);
+        e.command("paste", &json!({})).unwrap();
+        assert!((e.project.duration() - 1.0).abs() < 1e-3);
+        e.command("undo", &json!({})).unwrap();
+        e.command("undo", &json!({})).unwrap();
+        assert!((e.project.duration() - 1.0).abs() < 1e-3);
+        e.command("redo", &json!({})).unwrap();
+        assert!((e.project.duration() - 0.75).abs() < 1e-3);
+    }
+
+    #[test]
+    fn every_effect_runs() {
+        let mut e = Engine::new();
+        e.command("add_track", &json!({"channels": 2})).unwrap();
+        e.command("set_selection", &json!({"t0": 0.0, "t1": 0.5})).unwrap();
+        e.command("effect", &json!({"id": "noise", "args": {}})).unwrap();
+        for spec in effects::catalog().iter().filter(|s| s.category == "effect") {
+            e.command("set_selection", &json!({"t0": 0.0, "t1": 0.4})).unwrap();
+            e.command("effect", &json!({"id": spec.id, "args": {}})).unwrap_or_else(|err| panic!("{}: {err}", spec.id));
+            for t in &e.project.tracks {
+                for c in &t.clips {
+                    for ch in &c.channels {
+                        assert!(ch.data.iter().all(|v| v.is_finite()), "{} produced non-finite", spec.id);
+                    }
+                }
+            }
+        }
+        e.query("spectrum", &json!({})).unwrap();
+        e.query("measure", &json!({})).unwrap();
+    }
+
+    #[test]
+    fn drawing_queries() {
+        let mut e = Engine::new();
+        e.command("add_track", &json!({"channels": 1})).unwrap();
+        e.command("set_selection", &json!({"t0": 0.0, "t1": 1.0})).unwrap();
+        e.command("effect", &json!({"id": "tone", "args": {"amplitude": 0.5}})).unwrap();
+        let id = e.project.tracks[0].id;
+        let (mut mn, mut mx, mut rm) = (vec![0.0; 200], vec![0.0; 200], vec![0.0; 200]);
+        e.waveform(id, 0, 0.0, 0.01, &mut mn, &mut mx, &mut rm);
+        assert!((mx[10] - 0.5).abs() < 0.01 && (mn[10] + 0.5).abs() < 0.01);
+        assert!(mx[150].is_nan(), "no audio past 1s");
+        let mut spec = vec![0.0; 100 * 64];
+        e.spectrogram(id, 0, 0.0, 0.01, 100, 64, &mut spec);
+        // 440 Hz energy sits near the bottom rows (row 0 = Nyquist).
+        let col: Vec<f32> = (0..64).map(|y| spec[y * 100 + 50]).collect();
+        let peak_row = col.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap().0;
+        assert!(peak_row > 55, "peak row {peak_row}");
+    }
+
+    #[test]
+    fn save_load_roundtrip() {
+        let mut e = Engine::new();
+        e.command("add_track", &json!({"channels": 2})).unwrap();
+        e.command("set_selection", &json!({"t0": 0.0, "t1": 0.2})).unwrap();
+        e.command("effect", &json!({"id": "tone", "args": {}})).unwrap();
+        let dir = std::env::temp_dir().join("sonance_test.sonance");
+        e.command("save", &json!({"path": dir.to_str().unwrap()})).unwrap();
+        let wav = std::env::temp_dir().join("sonance_test.wav");
+        e.command("export", &json!({"path": wav.to_str().unwrap(), "bits": 24})).unwrap();
+        let mut e2 = Engine::new();
+        e2.command("open", &json!({"path": dir.to_str().unwrap()})).unwrap();
+        assert_eq!(e2.project.tracks.len(), 1);
+        assert_eq!(e2.project.end_samples(), e.project.end_samples());
+        e2.command("import", &json!({"path": wav.to_str().unwrap()})).unwrap();
+        assert_eq!(e2.project.tracks.len(), 2);
+        assert_eq!(e2.project.tracks[1].end(), e.project.end_samples());
+    }
+}

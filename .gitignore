@@ -1,0 +1,5 @@
+core/target/
+app/.build/
+build/
+samples/
+*.sonance-tmp

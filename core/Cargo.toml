@@ -1,0 +1,24 @@
+[package]
+name = "sonance-core"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Portable audio editing engine for Sonance (macOS SwiftUI / Windows WinUI front ends)"
+
+[lib]
+name = "sonance_core"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+cpal = "0.15"
+hound = "3.5"
+symphonia = { version = "0.5", default-features = false, features = ["wav", "pcm", "flac", "mp3", "ogg", "vorbis", "aiff", "isomp4", "aac", "alac", "adpcm"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rustfft = "6"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+debug = false
+panic = "abort"

@@ -1,0 +1,226 @@
+//! File I/O: audio import (WAV, AIFF, FLAC, MP3, Ogg Vorbis, M4A/AAC/ALAC),
+//! WAV export, and the native project format (.sonance).
+
+use crate::project::{Clip, Project, Track, TrackView};
+use serde::{Deserialize, Serialize};
+use std::fs::File;
+use std::io::{BufReader, BufWriter, Read, Write};
+use std::path::Path;
+
+pub struct Decoded {
+    pub rate: u32,
+    pub channels: Vec<Vec<f32>>,
+}
+
+pub fn import_audio(path: &Path) -> Result<Decoded, String> {
+    use symphonia::core::audio::SampleBuffer;
+    use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
+    use symphonia::core::errors::Error;
+    use symphonia::core::formats::FormatOptions;
+    use symphonia::core::io::MediaSourceStream;
+    use symphonia::core::meta::MetadataOptions;
+    use symphonia::core::probe::Hint;
+
+    let file = File::open(path).map_err(|e| format!("Could not open file: {e}"))?;
+    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        hint.with_extension(ext);
+    }
+    let probed = symphonia::default::get_probe()
+        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        .map_err(|e| format!("Unsupported or unreadable audio file ({e})"))?;
+    let mut format = probed.format;
+    let track = format
+        .tracks()
+        .iter()
+        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+        .ok_or("No audio track found")?;
+    let track_id = track.id;
+    let mut rate = track.codec_params.sample_rate.unwrap_or(44100);
+    let mut decoder = symphonia::default::get_codecs()
+        .make(&track.codec_params, &DecoderOptions::default())
+        .map_err(|e| format!("Unsupported codec ({e})"))?;
+    let mut chans: Vec<Vec<f32>> = vec![];
+    loop {
+        let packet = match format.next_packet() {
+            Ok(p) => p,
+            Err(Error::IoError(ref e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Err(Error::ResetRequired) => break,
+            Err(e) => return Err(format!("Decode error: {e}")),
+        };
+        if packet.track_id() != track_id {
+            continue;
+        }
+        let decoded = match decoder.decode(&packet) {
+            Ok(d) => d,
+            Err(Error::DecodeError(_)) => continue,
+            Err(e) => return Err(format!("Decode error: {e}")),
+        };
+        let spec = *decoded.spec();
+        rate = spec.rate;
+        let nch = spec.channels.count();
+        if chans.is_empty() {
+            chans = vec![vec![]; nch];
+        }
+        let mut sb = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+        sb.copy_interleaved_ref(decoded);
+        for frame in sb.samples().chunks(nch) {
+            for (c, v) in frame.iter().enumerate() {
+                if c < chans.len() {
+                    chans[c].push(*v);
+                }
+            }
+        }
+    }
+    if chans.is_empty() || chans[0].is_empty() {
+        return Err("The file contains no audio".into());
+    }
+    // Keep at most 2 channels; fold extra channels into L/R.
+    if chans.len() > 2 {
+        let n = chans[0].len();
+        let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+        let k = chans.len() as f32 / 2.0;
+        for (c, data) in chans.iter().enumerate() {
+            let dst = if c % 2 == 0 { &mut l } else { &mut r };
+            for (d, s) in dst.iter_mut().zip(data) {
+                *d += s / k;
+            }
+        }
+        chans = vec![l, r];
+    }
+    Ok(Decoded { rate, channels: chans })
+}
+
+/// Write interleaved WAV. `bits`: 16, 24 or 32 (float).
+pub fn export_wav(path: &Path, rate: u32, chans: &[Vec<f32>], bits: u16) -> Result<(), String> {
+    let spec = hound::WavSpec {
+        channels: chans.len() as u16,
+        sample_rate: rate,
+        bits_per_sample: bits,
+        sample_format: if bits == 32 { hound::SampleFormat::Float } else { hound::SampleFormat::Int },
+    };
+    let mut w = hound::WavWriter::create(path, spec).map_err(|e| e.to_string())?;
+    let n = chans.first().map(|c| c.len()).unwrap_or(0);
+    for i in 0..n {
+        for c in chans {
+            let v = c[i].clamp(-1.0, 1.0);
+            match bits {
+                32 => w.write_sample(c[i]),
+                24 => w.write_sample((v * 8_388_607.0).round() as i32),
+                _ => w.write_sample((v * 32767.0).round() as i16),
+            }
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    w.finalize().map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Project format: "SONANCE1" | u64 LE json length | json | raw f32 LE samples
+// ---------------------------------------------------------------------------
+
+const MAGIC: &[u8; 8] = b"SONANCE1";
+
+#[derive(Serialize, Deserialize)]
+struct ProjMeta {
+    rate: u32,
+    sel0: f64,
+    sel1: f64,
+    tracks: Vec<TrackMeta>,
+}
+#[derive(Serialize, Deserialize)]
+struct TrackMeta {
+    name: String,
+    nchannels: usize,
+    gain_db: f32,
+    pan: f32,
+    mute: bool,
+    solo: bool,
+    #[serde(default)]
+    view: TrackView,
+    clips: Vec<ClipMeta>,
+}
+#[derive(Serialize, Deserialize)]
+struct ClipMeta {
+    start: i64,
+    len: usize,
+}
+
+pub fn save_project(path: &Path, p: &Project) -> Result<(), String> {
+    let meta = ProjMeta {
+        rate: p.rate,
+        sel0: p.sel0,
+        sel1: p.sel1,
+        tracks: p
+            .tracks
+            .iter()
+            .map(|t| TrackMeta {
+                name: t.name.clone(),
+                nchannels: t.nchannels,
+                gain_db: t.gain_db,
+                pan: t.pan,
+                mute: t.mute,
+                solo: t.solo,
+                view: t.view,
+                clips: t.clips.iter().map(|c| ClipMeta { start: c.start, len: c.len() as usize }).collect(),
+            })
+            .collect(),
+    };
+    let json = serde_json::to_vec(&meta).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("sonance-tmp");
+    {
+        let mut w = BufWriter::new(File::create(&tmp).map_err(|e| e.to_string())?);
+        let io = |r: std::io::Result<()>| r.map_err(|e| e.to_string());
+        io(w.write_all(MAGIC))?;
+        io(w.write_all(&(json.len() as u64).to_le_bytes()))?;
+        io(w.write_all(&json))?;
+        for t in &p.tracks {
+            for c in &t.clips {
+                for ch in &c.channels {
+                    for v in &ch.data {
+                        io(w.write_all(&v.to_le_bytes()))?;
+                    }
+                }
+            }
+        }
+        io(w.flush())?;
+    }
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+pub fn load_project(path: &Path) -> Result<Project, String> {
+    let mut r = BufReader::new(File::open(path).map_err(|e| e.to_string())?);
+    let mut magic = [0u8; 8];
+    r.read_exact(&mut magic).map_err(|e| e.to_string())?;
+    if &magic != MAGIC {
+        return Err("Not a Sonance project file".into());
+    }
+    let mut lenb = [0u8; 8];
+    r.read_exact(&mut lenb).map_err(|e| e.to_string())?;
+    let mut json = vec![0u8; u64::from_le_bytes(lenb) as usize];
+    r.read_exact(&mut json).map_err(|e| e.to_string())?;
+    let meta: ProjMeta = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
+    let mut p = Project { rate: meta.rate, sel0: meta.sel0, sel1: meta.sel1, ..Default::default() };
+    for tm in meta.tracks {
+        let mut t = Track::new(0, &tm.name, tm.nchannels);
+        t.gain_db = tm.gain_db;
+        t.pan = tm.pan;
+        t.mute = tm.mute;
+        t.solo = tm.solo;
+        t.view = tm.view;
+        for cm in tm.clips {
+            let mut chans = vec![];
+            for _ in 0..tm.nchannels {
+                let mut bytes = vec![0u8; cm.len * 4];
+                r.read_exact(&mut bytes).map_err(|e| format!("Project file is truncated: {e}"))?;
+                chans.push(bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect());
+            }
+            t.clips.push(Clip::new(cm.start, chans));
+        }
+        t.id = p.next_id;
+        p.next_id += 1;
+        p.tracks.push(t);
+    }
+    Ok(p)
+}

@@ -1,0 +1,5 @@
+module CSonance {
+    header "sonance.h"
+    link "sonance_core"
+    export *
+}
