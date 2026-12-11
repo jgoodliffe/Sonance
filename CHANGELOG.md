@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Chords, Key and Tempo** (Analyze menu, Mac and Windows): detects the key and tempo, and adds a *Chords* label track with the chord progression (major, minor, 7th and minor 7th chords, lined up to the beat and spelled for the key).
+- **Beat Finder** (Analyze menu): adds a *Beats* label track with a label on every beat.
+- `cargo run --release --example analyze -- song.wav` prints the same analysis from the command line.
+
+### Fixed
+- Windows app version and the Mac build number were not bumped for 0.3.1.
+
 ## 0.3.1 — 2026-12-11
 
 ### Changed

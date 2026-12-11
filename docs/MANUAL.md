@@ -367,11 +367,25 @@ Effects change the **selected audio in the selected tracks**. Choose one from th
 
 ## Analysis
 
-The **Analyze** menu measures the selection without changing it.
+The **Analyze** menu measures audio without changing it. Chord and beat analysis adds label tracks; the audio itself is never changed.
 
 - **Plot Spectrum** shows the average frequency content of the selection on a logarithmic frequency scale. Choose a larger *Size* for finer frequency detail. Hover over the plot to read the frequency and level.
 - **Contrast / Measure Selection** reports, for each selected track, the peak level and RMS (average) level in dBFS, and the DC offset.
 - **Find Clipping** lists the places where the audio hits full scale (±1.0), which usually means it was distorted when recorded.
+
+### Chords, key and tempo
+
+**Analyze ▸ Chords, Key and Tempo** listens to the audio and tells you the song's key and tempo. It also adds a **Chords** label track with one region label per chord, such as *Am*, *F*, *C* or *G7*. The new track is named after what was found, for example *Chords (A minor, 120 BPM)*.
+
+**Analyze ▸ Beat Finder** adds a **Beats** label track with a point label on every beat it finds.
+
+- It analyses the selected tracks, or every audio track if none is selected. It covers the selected time, or the whole project if no time is selected.
+- Chord changes are lined up with the beat when the music has a steady pulse.
+- Chords are named in the detected key, so a song in F major shows *Bb* rather than *A#*.
+- Labels are ordinary labels. Fix any mistakes by editing the text, dragging the edges, or deleting them. Use **File ▸ Export Labels** to save the chord chart as text, or **Export Multiple** to split the song by chord.
+- Running the analysis is one step in **Undo History**.
+
+Analysis is automatic and works best on clear harmonic material: piano, guitar, pads, or a full mix with a strong bass line. It recognises major, minor, dominant 7th and minor 7th chords. Other chords show up as the nearest of these, so a sus4 or add9 might read as a major chord. The key can come out as a closely related key: the relative major or minor, or the key a fifth away. Tempo detection needs a steady beat. With soft pads or rubato playing it may report half or double the felt tempo, or none at all.
 
 ---
 

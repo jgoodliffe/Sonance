@@ -314,6 +314,8 @@ public sealed partial class AppModel
             case "plot_spectrum": await Dialogs.SpectrumAsync(); return;
             case "measure": Measure(); return;
             case "find_clipping": FindClipping(); return;
+            case "analyze_chords": AnalyzeMusic(true, false); return;
+            case "beat_finder": AnalyzeMusic(false, true); return;
         }
         if (spec.Category == "effect" && !(State.HasSelection && State.AnyTrackSelected))
         {
@@ -358,6 +360,31 @@ public sealed partial class AppModel
         var text = string.Join("\n\n", rows.Select(r =>
             $"{r?["track"]}\n  Peak: {D(r, "peak_db"):0.00} dBFS   RMS: {D(r, "rms_db"):0.00} dBFS   DC offset: {D(r, "dc"):0.00000}"));
         Alert("Selection Measurements", text);
+    }
+
+    /// <summary>Detects chords, key, tempo and/or beats; results go on new label tracks.</summary>
+    private void AnalyzeMusic(bool chords, bool beats)
+    {
+        var r = RunObject("analyze_music", new { chords, beats });
+        if (r is null) return;
+        var lines = new List<string>();
+        var key = r["key"]?.GetValueKind() == System.Text.Json.JsonValueKind.String ? (string?)r["key"] : null;
+        double conf = r["key_confidence"]?.GetValue<double>() ?? 0;
+        lines.Add(key is null ? "Key: not found" : $"Key: {key}" + (conf < 0.25 ? " (uncertain)" : ""));
+        double tempo = r["tempo"]?.GetValue<double>() ?? 0;
+        lines.Add(tempo > 0 ? $"Tempo: {tempo:0} BPM" : "Tempo: no steady beat found");
+        if (chords)
+        {
+            int n = r["chords"]?.GetValue<int>() ?? 0;
+            lines.Add(n > 0 ? $"{n} chord changes added to a new \"Chords\" label track." : "No chords found.");
+        }
+        if (beats)
+        {
+            int n = r["beats"]?.GetValue<int>() ?? 0;
+            lines.Add(n > 0 ? $"{n} beats added to a new \"Beats\" label track." : "No beats found.");
+        }
+        lines.Add("\nAnalysis is automatic and can be wrong, especially for busy mixes, slides between chords, or chords beyond major, minor and 7ths. Edit the labels to fix it.");
+        Alert(chords ? "Chords, Key and Tempo" : "Beat Finder", string.Join("\n", lines));
     }
 
     private void FindClipping()

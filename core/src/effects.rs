@@ -162,6 +162,8 @@ pub fn catalog() -> Vec<EffectSpec> {
         e("plot_spectrum", "Plot Spectrum…", "analyze", "analyze", vec![]),
         e("measure", "Contrast / Measure Selection…", "analyze", "analyze", vec![]),
         e("find_clipping", "Find Clipping…", "analyze", "analyze", vec![]),
+        e("analyze_chords", "Chords, Key and Tempo", "analyze", "music", vec![]),
+        e("beat_finder", "Beat Finder", "analyze", "music", vec![]),
     ]
 }
 

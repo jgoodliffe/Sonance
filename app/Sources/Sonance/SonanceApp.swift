@@ -204,7 +204,9 @@ struct AppCommands: Commands {
 
         CommandMenu("Analyze") {
             ForEach(effects("analyze"), id: \.0) { group in
-                ForEach(group.1) { e in Button(e.name) { model.invoke(e) } }
+                Section {
+                    ForEach(group.1) { e in Button(e.name) { model.invoke(e) } }
+                }
             }
         }
     }

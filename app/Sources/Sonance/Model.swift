@@ -370,6 +370,12 @@ final class AppModel {
         case "find_clipping":
             findClipping()
             return
+        case "analyze_chords":
+            analyzeMusic(chords: true, beats: false)
+            return
+        case "beat_finder":
+            analyzeMusic(chords: false, beats: true)
+            return
         default: break
         }
         if spec.category == "effect" && !(state.hasSelection && state.anyTrackSelected) {
@@ -421,6 +427,42 @@ final class AppModel {
                    (r["track"] as? String) ?? "", (r["peak_db"] as? Double) ?? 0, (r["rms_db"] as? Double) ?? 0, (r["dc"] as? Double) ?? 0)
         }.joined(separator: "\n\n")
         alert = AlertInfo(title: "Selection Measurements", message: text)
+    }
+
+    /// Detect chords, key, tempo and/or beats; results go on new label tracks.
+    private func analyzeMusic(chords: Bool, beats: Bool) {
+        let r: [String: Any]
+        do {
+            r = try engine.commandObject("analyze_music", ["chords": chords, "beats": beats])
+        } catch {
+            alert = AlertInfo(title: "Analyze", message: error.localizedDescription)
+            refresh()
+            return
+        }
+        refresh()
+        alert = AlertInfo(title: chords ? "Chords, Key and Tempo" : "Beat Finder", message: Self.musicSummary(r, chords: chords, beats: beats))
+    }
+
+    static func musicSummary(_ r: [String: Any], chords: Bool, beats: Bool) -> String {
+        var lines: [String] = []
+        if let key = r["key"] as? String {
+            let conf = (r["key_confidence"] as? Double) ?? 0
+            lines.append("Key: \(key)" + (conf < 0.25 ? " (uncertain)" : ""))
+        } else {
+            lines.append("Key: not found")
+        }
+        let tempo = (r["tempo"] as? Double) ?? 0
+        lines.append(tempo > 0 ? String(format: "Tempo: %.0f BPM", tempo) : "Tempo: no steady beat found")
+        if chords {
+            let n = (r["chords"] as? Int) ?? 0
+            lines.append(n > 0 ? "\(n) chord changes added to a new \"Chords\" label track." : "No chords found.")
+        }
+        if beats {
+            let n = (r["beats"] as? Int) ?? 0
+            lines.append(n > 0 ? "\(n) beats added to a new \"Beats\" label track." : "No beats found.")
+        }
+        lines.append("\nAnalysis is automatic and can be wrong, especially for busy mixes, slides between chords, or chords beyond major, minor and 7ths. Edit the labels to fix it.")
+        return lines.joined(separator: "\n")
     }
 
     private func findClipping() {

@@ -524,7 +524,10 @@ public sealed partial class MainWindow : Window
         }
         var an2 = Top("Analyze").Items;
         foreach (var (_, items) in M.EffectGroups("analyze"))
+        {
+            if (an2.Count > 0) Sep(an2);
             foreach (var spec in items) Item(an2, spec.Name, () => _ = M.InvokeAsync(spec));
+        }
 
         // Help
         var h = Top("Help").Items;

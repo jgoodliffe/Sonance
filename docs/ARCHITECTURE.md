@@ -14,6 +14,7 @@ Sonance is split into a portable **engine** written in Rust and thin, fully nati
 │  project.rs  Project → Track → Clip / Label, edits      │
 │  effects.rs  effect catalog + DSP for every effect      │
 │  dsp.rs      filters, resampler, reverb, FFT helpers    │
+│  music.rs    chords, key, tempo and beat detection      │
 │  audio.rs    playback & recording (cpal)                │
 │  io.rs       import (Symphonia), WAV export (hound),    │
 │              project files, label files                 │
@@ -104,6 +105,7 @@ Arguments are a JSON object; times are seconds; track ids are unsigned 64-bit in
 | `mix_and_render`, `stereo_to_mono`, `make_stereo` | | |
 | `move_clip` | `track`, `index`, `start`, `to_track` (optional), `commit` | `{track, index}` (where the clip ended up) |
 | `add_label` | `text` (at the current selection) | `{track, index}` |
+| `analyze_music` | `chords` (default true), `beats` (default false) | `{key, key_confidence, tempo, chords, beats, labels, chords_track, beats_track}`; adds a *Chords* and/or *Beats* label track for the selected audio (all audio if none selected) over the selection (whole project if empty). One undo step. |
 | `set_label` | `track`, `index`, any of `text`, `t0`, `t1`; `commit` | `{track, index}` (labels re-sort) |
 | `remove_label` | `track`, `index` | |
 | `effect` | `id`, `args` (keys from the catalog) | |

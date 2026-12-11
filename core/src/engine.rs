@@ -7,6 +7,7 @@ use crate::audio::{mix, AudioIo};
 use crate::dsp;
 use crate::effects;
 use crate::io;
+use crate::music;
 use crate::project::{Clip, ClipSet, Label, Project, Track, TrackView};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -305,6 +306,8 @@ impl Engine {
                 }
                 Ok(Value::Null)
             }
+
+            "analyze_music" => self.analyze_music(a),
 
             // labels
             "add_label" => self.add_label(a),
@@ -704,6 +707,88 @@ impl Engine {
         Ok(Value::Null)
     }
 
+    /// Detect key, tempo, chords and beats in the selected audio (all audio
+    /// tracks if none is selected; the whole project if no time is selected).
+    /// Adds a "Chords" label track (`chords`, default true) and/or a "Beats"
+    /// label track (`beats`, default false). One undo step.
+    fn analyze_music(&mut self, a: &Value) -> R {
+        let want_chords = b(a, "chords").unwrap_or(true);
+        let want_beats = b(a, "beats").unwrap_or(false);
+        let rate = self.project.rate;
+        let (mut a0, mut b0) = self.project.sel_samples();
+        if b0 <= a0 {
+            (a0, b0) = (0, self.project.audio_end());
+        }
+        let any_sel = self.project.has_selected_audio();
+        let tracks: Vec<&Track> = self.project.tracks.iter().filter(|t| !t.is_label() && (t.selected || !any_sel)).collect();
+        if tracks.is_empty() || b0 <= a0 {
+            return Err("There is no audio to analyze.".into());
+        }
+        let n = (b0 - a0) as usize;
+        let mut mono = vec![0.0f32; n];
+        for t in &tracks {
+            for c in t.render(a0, b0) {
+                mono.iter_mut().zip(&c).for_each(|(m, v)| *m += v);
+            }
+        }
+        let res = music::analyze(&mono, rate);
+        let off = a0 as f64 / rate as f64;
+        let to_s = |t: f64| ((t + off) * rate as f64).round() as i64;
+        let key_name = res.key.map(|k| k.name());
+        let mut added = 0usize;
+        let mut chords_track = None;
+        if want_chords {
+            let key = res.key.unwrap_or(music::Key { tonic: 0, minor: false });
+            let labels: Vec<Label> = res
+                .chords
+                .iter()
+                .filter_map(|c| c.chord.map(|ch| Label { s0: to_s(c.t0), s1: to_s(c.t1), text: key.chord_name(ch) }))
+                .collect();
+            let mut name = String::from("Chords");
+            let mut info = vec![];
+            if let Some(k) = &key_name {
+                info.push(k.clone());
+            }
+            if res.tempo > 0.0 {
+                info.push(format!("{:.0} BPM", res.tempo));
+            }
+            if !info.is_empty() {
+                name = format!("{name} ({})", info.join(", "));
+            }
+            let name = self.project.unique_name(&name);
+            added += labels.len();
+            let t = self.project.add_track(&name, 0);
+            t.labels = labels;
+            t.sort();
+            chords_track = Some(t.id);
+        }
+        let mut beats_track = None;
+        if want_beats && !res.beats.is_empty() {
+            let name = self.project.unique_name("Beats");
+            let t = self.project.add_track(&name, 0);
+            t.labels = res.beats.iter().map(|&b| Label { s0: to_s(b), s1: to_s(b), text: "B".into() }).collect();
+            added += t.labels.len();
+            beats_track = Some(t.id);
+        }
+        if chords_track.is_some() || beats_track.is_some() {
+            self.push(match (want_chords, want_beats) {
+                (true, true) => "Analyzed chords and beats",
+                (true, false) => "Analyzed chords",
+                _ => "Found beats",
+            });
+        }
+        Ok(json!({
+            "key": key_name,
+            "key_confidence": res.key_confidence,
+            "tempo": (res.tempo * 10.0).round() / 10.0,
+            "chords": res.chords.iter().filter(|c| c.chord.is_some()).count(),
+            "beats": res.beats.len(),
+            "labels": added,
+            "chords_track": chords_track,
+            "beats_track": beats_track,
+        }))
+    }
+
     /// Add a label at the selection to the first selected label track
     /// (creating a label track if there is none). Returns {track, index}.
     fn add_label(&mut self, a: &Value) -> R {
@@ -1041,6 +1126,26 @@ mod tests {
         assert!((e.project.duration() - 1.0).abs() < 1e-3);
         e.command("redo", &json!({})).unwrap();
         assert!((e.project.duration() - 0.75).abs() < 1e-3);
+    }
+
+    #[test]
+    fn analyze_music_adds_label_tracks() {
+        let mut e = Engine::new();
+        assert!(e.command("analyze_music", &json!({})).is_err());
+        e.command("add_track", &json!({"channels": 1})).unwrap();
+        e.command("set_selection", &json!({"t0": 0.0, "t1": 4.0})).unwrap();
+        e.command("effect", &json!({"id": "tone", "args": {"freq": 261.63}})).unwrap();
+        e.command("set_selection", &json!({"t0": 1.0, "t1": 3.0})).unwrap();
+        let r = e.command("analyze_music", &json!({"chords": true, "beats": true})).unwrap();
+        assert!(r["key"].is_string(), "{r}");
+        let chords = e.project.tracks.iter().find(|t| t.name.starts_with("Chords")).expect("chords track");
+        assert!(!chords.labels.is_empty());
+        // Labels are placed relative to the project, inside the analysed range.
+        let rate = e.project.rate as i64;
+        assert!(chords.labels.iter().all(|l| l.s0 >= rate && l.s1 <= 3 * rate + 1), "{:?}", chords.labels);
+        assert!(chords.labels.iter().all(|l| l.text.starts_with('C')), "{:?}", chords.labels);
+        e.command("undo", &json!({})).unwrap();
+        assert!(e.project.tracks.iter().all(|t| !t.is_label()));
     }
 
     #[test]
