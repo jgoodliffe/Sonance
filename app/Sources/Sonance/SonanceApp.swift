@@ -82,6 +82,7 @@ struct AppCommands: Commands {
             Button("Copy Chord Sheet") { model.copyChordSheet() }
             Divider()
             Button("Import Audio…") { model.importDialog() }.keyboardShortcut("i", modifiers: [.command, .shift])
+            Button("Import from HLS Stream…") { model.importHlsDialog() }
             Button("Import Labels…") { model.importLabelsDialog() }
             }
         }

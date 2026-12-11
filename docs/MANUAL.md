@@ -429,6 +429,8 @@ Sonance reads **WAV, AIFF, FLAC, MP3, Ogg Vorbis, and AAC/ALAC in .m4a or .mp4**
 
 The first file imported into an empty project sets the project rate. Later files are converted to the project rate.
 
+**File ▸ Import from HLS Stream…** downloads a live or on-demand HLS stream (an `.m3u8` playlist, from a file or a URL) and adds its audio as a new track. The stream is remuxed straight into M4A — no re-encoding — so quality matches the source. If the playlist offers several quality levels, the highest one is used.
+
 ### Projects
 
 A project (`.sonance` file) keeps everything: all tracks, clips and labels, track names, gain, pan, mute, solo and view, at full 32-bit float quality.
@@ -460,6 +462,7 @@ The title bar shows **Edited** when there are unsaved changes, and Sonance asks 
   - **Entire Project** exports everything from the start of the timeline to the end of the last clip. Tick **Trim blank space before first clip** to start at the first clip instead of at 0:00.
   - **Multiple Files** writes one file per label (see below). It's only available when the project has labels.
   - **Current Selection** exports the selected tracks over the selected time. It's only available when audio is selected.
+- **Mask (AI-detector fingerprint)**: decorrelates the exported audio from a pristine render with imperceptible, deterministic tweaks — a tiny pitch shift (+3 cents), per-channel detune (±1.5 cents) and a small gain trim (0.4 dB). AI copyright detectors then see varied fingerprints instead of an identical waveform signature. On by default; untick to export the plain mix.
 
 The dialog remembers your choices for next time. MP3 files carry a LAME tag that records their exact length, so players that support gapless playback don't add silence at the start or end.
 

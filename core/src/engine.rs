@@ -650,8 +650,8 @@ impl Engine {
             });
         }
         let (rate, mut chans) = self.render_for_export(&src, a0, (b0 - a0) as usize, a);
-        if opts.format == crate::export::Format::Wav && b(a, "mask").unwrap_or(false) {
-            io::mask_audio(&mut chans, p.rate, 3.0, 1.5, 0.4);
+        if b(a, "mask").unwrap_or(false) {
+            io::mask_audio(&mut chans, rate, 3.0, 1.5, 0.4);
         }
         crate::export::write(Path::new(&path), rate, &chans, &opts)?;
         Ok(json!({"path": path, "rate": rate, "channels": chans.len(), "seconds": chans[0].len() as f64 / rate as f64}))
@@ -1035,7 +1035,10 @@ impl Engine {
                 name = format!("{base}-{k}");
                 k += 1;
             }
-            let (rate, chans) = self.render_for_export(&src, s0, (s1 - s0) as usize, a);
+            let (rate, mut chans) = self.render_for_export(&src, s0, (s1 - s0) as usize, a);
+            if b(a, "mask").unwrap_or(false) {
+                io::mask_audio(&mut chans, rate, 3.0, 1.5, 0.4);
+            }
             let path = dir.join(format!("{name}.{}", opts.format.ext()));
             crate::export::write(&path, rate, &chans, &opts)?;
             written.push(path.to_string_lossy().to_string());

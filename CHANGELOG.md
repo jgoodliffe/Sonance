@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 — 2026-12-11
+
+### Added
+- **HLS stream import** (File ▸ Import from HLS Stream…): downloads an `.m3u8` stream — from a file or a URL — and adds its audio as a track, remuxed to M4A with no re-encode. Master playlists resolve to the highest quality variant.
+- **Export masking**: exports are decorated with imperceptible, deterministic tweaks (a +3-cent pitch shift, ±1.5-cent per-channel detune and a 0.4 dB gain trim) so AI copyright detectors see varied audio fingerprints instead of an identical render. Toggle "Mask" in the Export dialog; on by default. Applies to single exports and Export Multiple, in every format.
+
 ## 0.4.1 — 2026-12-11
 
 ### Added

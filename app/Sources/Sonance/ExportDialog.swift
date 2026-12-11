@@ -44,6 +44,9 @@ struct ExportSettings: Codable, Equatable {
     /// 0 = the project rate.
     var rate = 0
     var trim = false
+    /// Mask exported audio with imperceptible tweaks (pitch, detune, gain) so
+    /// AI copyright detectors see varied fingerprints instead of an identical render.
+    var mask = true
     var folder: String?
 
     static let key = "ExportSettings"
@@ -80,6 +83,7 @@ extension AppModel {
         var args: [String: Any] = ["format": fmt.id, "channels": s.stereo ? 2 : 1]
         if s.rate > 0 { args["rate"] = s.rate }
         for o in fmt.options { args[o.key] = s.values["\(fmt.id).\(o.key)"] ?? o.default }
+        args["mask"] = s.mask
         do {
             switch range {
             case .multiple:
@@ -175,6 +179,8 @@ struct ExportDialog: View {
                     Toggle("Trim blank space before first clip", isOn: $s.trim)
                         .toggleStyle(.checkbox)
                         .disabled(range != .project)
+                    Toggle("Mask (AI-detector fingerprint)", isOn: $s.mask)
+                        .toggleStyle(.checkbox)
                 }
             }
             .formStyle(.grouped)
