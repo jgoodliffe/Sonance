@@ -74,15 +74,31 @@ public partial class App : Application
                 int code = 0;
                 try
                 {
-                    AppModel.Shared.Run("add_track", new { channels = 1 });
-                    AppModel.Shared.Run("set_selection", new { t0 = 0.0, t1 = 1.0 });
-                    int tracks = AppModel.Shared.State.Tracks.Count, effects = AppModel.Shared.Catalog.Count;
-                    LogCrash("Smoke", $"{tracks} track(s), {effects} catalog entries");
-                    if (tracks != 1 || effects == 0) code = 2;
+                    var m = AppModel.Shared;
+                    m.Run("add_track", new { channels = 1 });
+                    m.Refresh();
+                    m.Run("select_tracks", new { ids = new[] { m.State.Tracks[^1].Id }, exclusive = true });
+                    m.Run("set_selection", new { t0 = 0.0, t1 = 8.0 });
+                    m.Run("effect", new { id = "chirp", args = new Dictionary<string, double> { ["duration"] = 8 } });
+                    m.Run("add_track", new { kind = "label" });
+                    m.Refresh();
+                    m.Run("select_tracks", new { ids = new[] { m.State.Tracks[^1].Id }, exclusive = true });
+                    m.Run("set_selection", new { t0 = 1.0, t1 = 2.5 });
+                    m.Run("add_label", new { text = "Intro" });
+                    m.Run("set_selection", new { t0 = 4.0, t1 = 4.0 });
+                    m.Run("add_label", new { text = "Drop" });
+                    m.Run("set_selection", new { t0 = 3.0, t1 = 5.0 });
+                    m.ZoomFit();
+                    m.Refresh();
+                    int tracks = m.State.Tracks.Count, effects = m.Catalog.Count;
+                    double dur = m.State.Duration;
+                    LogCrash("Smoke", $"{tracks} track(s), {dur:F1} s, {effects} catalog entries");
+                    if (tracks != 2 || dur < 7.9 || effects == 0) code = 2;
                 }
                 catch (Exception ex) { LogCrash("Smoke", ex); code = 3; }
                 File.WriteAllText(Path.Combine(DataDir, "smoke.txt"), code.ToString());
-                Process.GetCurrentProcess().Kill(); // exit code is read from smoke.txt
+                // --hold keeps the window open so CI can take a screenshot.
+                if (!argv.Contains("--hold")) Process.GetCurrentProcess().Kill();
             };
             timer.Start();
             return;
