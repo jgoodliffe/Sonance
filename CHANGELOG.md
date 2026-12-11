@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 — 2026-12-11
+
+### Added
+- **Sonance for Windows**: a native WinUI 3 app for Windows 10 (1809) and 11, x64 and ARM64, over the same engine as the Mac app. Same tracks, labels, clips, menus, effects, dialogs, manual and About window; Mac shortcuts map to Ctrl/Alt, and F1 opens the manual. Installer (per-user, no admin) and portable zip.
+- **Signed downloads.** Releases are built by GitHub Actions: a universal (Apple silicon + Intel) macOS app signed with a Developer ID and notarized by Apple, Windows installers, SHA-256 checksums and build provenance attestations.
+- CI: engine tests on macOS, Windows and Linux, and builds of both apps, on every push.
+- `./build.sh --universal`, and Developer ID signing with hardened runtime via `SONANCE_SIGN_IDENTITY`.
+- Manual: installing on Windows, Windows keys, and Windows troubleshooting. New `docs/RELEASING.md`.
+
 ## 0.2.0 — 2026-12-11
 
 ### Added

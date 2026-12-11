@@ -4,7 +4,9 @@
 
 Sonance is a free, open-source audio editor. You can record, cut, arrange, label, process and export audio with it. If you have used a classic multitrack waveform editor, you already know how most of it works: the same layout, the same menus and the same keyboard shortcuts.
 
-This manual covers version 0.2. Help ▸ Sonance Manual (<kbd>⌘?</kbd>) opens it inside the app, and you can search it from the search field in that window's toolbar.
+This manual covers version 0.3, on macOS and Windows. **Help ▸ Sonance Manual** (⌘? on a Mac, F1 on Windows) opens it inside the app, with a list of contents and a search field.
+
+> **Mac and Windows keys.** Shortcuts here are written the Mac way. On Windows, use <kbd>Ctrl</kbd> for ⌘, <kbd>Alt</kbd> for ⌥ and <kbd>Shift</kbd> for ⇧: ⇧⌘E becomes Ctrl+Shift+E. The manual inside the Windows app already shows Windows keys. Windows also accepts Ctrl+Y for Redo.
 
 ---
 
@@ -12,18 +14,25 @@ This manual covers version 0.2. Help ▸ Sonance Manual (<kbd>⌘?</kbd>) opens 
 
 ### Installing
 
-Sonance runs on macOS 14 (Sonoma) or later, on Apple silicon or Intel.
+Download the latest version from the [Releases page](https://github.com/jgoodliffe/Sonance/releases).
 
-There is no signed download yet, so you build it from source. You need Xcode 15 or later (or its command-line tools) and Rust from [rustup.rs](https://rustup.rs). Then run:
+**macOS 14 (Sonoma) or later**, Apple silicon or Intel: download `Sonance-<version>-mac.dmg`, open it and drag **Sonance** to **Applications**. The app is signed with a Developer ID and notarized by Apple, so it opens normally.
+
+**Windows 10 (version 1809) or later, or Windows 11**: download `Sonance-<version>-win-x64-setup.exe` (or `win-arm64` for ARM PCs such as Snapdragon laptops) and run it. It installs for your account only, without needing administrator rights, and adds Sonance to the Start menu. If you'd rather not install anything, the `portable.zip` runs from any folder: unzip it and open `Sonance.exe`. The Help window needs the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 normally include.
+
+#### Building from source
+
+You need Rust from [rustup.rs](https://rustup.rs), plus:
+
+- **Mac:** Xcode 15 or later (or its command-line tools). Run `./build.sh`, then `open build/Sonance.app`.
+- **Windows:** the .NET 8 SDK and Visual Studio 2022 Build Tools with the "Desktop development with C++" workload. In PowerShell, run `.\win\build.ps1 -Run`.
 
 ```
 git clone https://github.com/jgoodliffe/Sonance.git
 cd Sonance
-./build.sh
-open build/Sonance.app
+./build.sh                # Mac
+.\win\build.ps1 -Run      # Windows
 ```
-
-Drag `build/Sonance.app` to your Applications folder if you want to keep it. The build is signed only for your own Mac, so the first time you open a copy on another Mac, Control-click it and choose **Open**.
 
 ### Your first edit
 
@@ -114,7 +123,7 @@ Clicking the timeline starts playback from where you click. While playing, the v
 
 Press <kbd>R</kbd> or the red Record button. Sonance records from the system's default input device onto a **new track** that starts at the cursor. Your existing tracks play while you record, so you can overdub. Stop recording with <kbd>R</kbd>, <kbd>Space</kbd> or the Stop button.
 
-The first time you record, macOS asks for permission to use the microphone. If you said no, turn it on in **System Settings ▸ Privacy & Security ▸ Microphone**.
+The first time you record, macOS asks for permission to use the microphone. If you said no, turn it on in **System Settings ▸ Privacy & Security ▸ Microphone**. On Windows, recording needs **Settings ▸ Privacy & security ▸ Microphone ▸ Let desktop apps access your microphone** to be on.
 
 Recordings are converted to the project rate. Mono and stereo inputs are kept as they are; inputs with more channels are recorded as stereo.
 
@@ -249,7 +258,7 @@ Choose **Spectrogram** from the track menu to see frequency against time, from 0
 | Zoom Out | <kbd>⌘3</kbd> |
 | Zoom to Selection | <kbd>⌘E</kbd> |
 | Fit to Width | <kbd>⌘F</kbd> |
-| Zoom around the pointer | <kbd>⌘</kbd> or <kbd>Ctrl</kbd> + scroll |
+| Zoom around the pointer | <kbd>⌘</kbd> + scroll (a Mac also accepts Control + scroll) |
 | Scroll left/right | Scroll horizontally on a trackpad, or <kbd>⇧</kbd> + scroll |
 | Scroll up/down through tracks | Scroll |
 
@@ -489,15 +498,19 @@ Selection changes, zooming, and changing gain, pan, mute or solo are not undo st
 
 ## Troubleshooting
 
-**No sound when I press Play.** Check the speaker meter. If it moves, check the output device in **System Settings ▸ Sound**. If it does not, check that the tracks are not muted, that another track is not soloed, and that the playback cursor is not past the end of the audio.
+**No sound when I press Play.** Check the speaker meter. If it moves, check the output device in **System Settings ▸ Sound** (Mac) or **Settings ▸ System ▸ Sound** (Windows). If it does not, check that the tracks are not muted, that another track is not soloed, and that the playback cursor is not past the end of the audio.
 
-**Recording is silent or the microphone meter doesn't move.** Allow microphone access in **System Settings ▸ Privacy & Security ▸ Microphone**, then quit and reopen Sonance. Check the input device and level in **System Settings ▸ Sound ▸ Input**.
+**Recording is silent or the microphone meter doesn't move.** Allow microphone access (Mac: **System Settings ▸ Privacy & Security ▸ Microphone**; Windows: **Settings ▸ Privacy & security ▸ Microphone**), then quit and reopen Sonance. Check the input device and its level in your system's sound settings.
 
 **An effect says "Select some audio".** Effects need a time range selected on at least one audio track. Press <kbd>⌘A</kbd> to select everything.
 
 **A file won't import.** Sonance can't read DRM-protected files (such as some purchased music), MIDI, or video-only files. Convert the file to WAV or FLAC first.
 
-**"Sonance can't be opened because Apple cannot check it."** The app is not notarized. Control-click it in Finder and choose **Open**, once.
+**"Sonance can't be opened because Apple cannot check it."** You have a copy that isn't notarized, such as one you built yourself or from a CI test build. Control-click it in Finder and choose **Open**, once. Release downloads are notarized and don't show this.
+
+**Windows says "Windows protected your PC".** SmartScreen shows this for programs it hasn't seen often, especially ones that aren't code-signed. Choose **More info ▸ Run anyway** if the file came from the Sonance Releases page. You can check a download with `gh attestation verify <file> -R jgoodliffe/Sonance`.
+
+**The Help window is blank on Windows.** Install the Microsoft Edge WebView2 Runtime from Microsoft, or read the manual on GitHub.
 
 **Something went wrong.** Please [report a problem](https://github.com/jgoodliffe/Sonance/issues) (Help ▸ Report a Problem…) with what you did, what you expected and what happened.
 
@@ -514,7 +527,7 @@ Sonance is young. These are planned but not in this version:
 - Audio Unit, VST3 and LV2 plug-ins.
 - Spectral selection and editing.
 - Metadata (tags) editing.
-- A Windows version (the engine is ready for it; see [ARCHITECTURE.md](ARCHITECTURE.md)).
+- A Linux version (the engine already builds and passes its tests there; see [ARCHITECTURE.md](ARCHITECTURE.md)).
 
 ---
 
@@ -522,6 +535,6 @@ Sonance is young. These are planned but not in this version:
 
 Sonance is free software under the GNU General Public License, version 3 or later. You can use, study, share and change it. The source code is at [github.com/jgoodliffe/Sonance](https://github.com/jgoodliffe/Sonance).
 
-It is built on these open-source libraries: cpal (audio input and output), Symphonia (decoding), hound (WAV writing), RustFFT and serde.
+It is built on these open-source libraries: cpal (audio input and output), Symphonia (decoding), hound (WAV writing), RustFFT and serde. The Windows version also uses the Windows App SDK (WinUI 3), Win2D and Markdig.
 
 Sonance is an independent project. It is not affiliated with or endorsed by the makers of any other audio editor.

@@ -6,10 +6,11 @@
 
 <p align="center">
   A free, open-source audio editor.<br>
-  Native SwiftUI on macOS, built on a portable Rust engine.
+  Native on macOS (SwiftUI) and Windows (WinUI 3), built on one portable Rust engine.
 </p>
 
 <p align="center">
+  <a href="https://github.com/jgoodliffe/Sonance/releases/latest"><b>Download</b></a> ·
   <a href="docs/MANUAL.md">Manual</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture &amp; C API</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
@@ -20,7 +21,7 @@
 
 Sonance is a multitrack waveform editor with the layout, menus and keyboard shortcuts people already know from classic audio editors. Record, cut, arrange, label, process and export audio, with unlimited undo.
 
-All audio work happens in **sonance-core**, a Rust library with a small C API. The macOS app is a thin, fully native SwiftUI front end over it, and a WinUI 3 front end for Windows can use the same engine without porting any editing logic.
+All audio work happens in **sonance-core**, a Rust library with a small C API. The macOS app (SwiftUI) and the Windows app (WinUI 3) are thin, fully native front ends over it, so every edit and effect behaves the same on both.
 
 ## Features
 
@@ -33,20 +34,35 @@ All audio work happens in **sonance-core**, a Rust library with a small C API. T
 - **Generate:** tone, chirp, noise (white, pink, Brownian), silence, DTMF.
 - **Effects:** amplify, compressor, normalize, noise gate, fade in/out, studio fade out, change speed, reverse, invert, repeat, truncate silence, bass and treble, high-pass, low-pass, notch, echo, reverb, distortion, tremolo, phaser. Every dialog has Preview, and ⌘R repeats the last effect.
 - **Analyze:** plot spectrum, measure peak/RMS/DC offset, find clipping.
-- **Help:** a full [manual](docs/MANUAL.md), also built into the app (Help ▸ Sonance Manual, ⌘?) with search.
+- **Help:** a full [manual](docs/MANUAL.md), also built into the app (Help ▸ Sonance Manual, ⌘? on Mac, F1 on Windows) with search.
 
 ## Install
 
-There is no signed download yet; build from source. You need macOS 14 or later, Xcode 15 or later (or the command-line tools) and [Rust](https://rustup.rs).
+Get the latest version from **[Releases](https://github.com/jgoodliffe/Sonance/releases/latest)**:
+
+| | |
+|---|---|
+| **macOS 14+** (Apple silicon & Intel) | `Sonance-<version>-mac.dmg`: signed and notarized |
+| **Windows 10 1809+ / 11** (x64 or ARM64) | `Sonance-<version>-win-<arch>-setup.exe`, or the portable zip |
+
+Each release lists SHA-256 checksums and has [build provenance](docs/RELEASING.md) you can check with `gh attestation verify`.
+
+### Build from source
+
+You need [Rust](https://rustup.rs), plus Xcode 15+ on a Mac, or the .NET 8 SDK and Visual Studio 2022 C++ build tools on Windows.
 
 ```bash
 git clone https://github.com/jgoodliffe/Sonance.git
 cd Sonance
-./build.sh
+./build.sh                  # macOS: build/Sonance.app (add --universal for both architectures)
 open build/Sonance.app
 ```
 
-`build.sh` builds the Rust engine, builds the Swift app and assembles `build/Sonance.app`. The app is signed only for your own Mac.
+```powershell
+.\win\build.ps1 -Run        # Windows: dist\win-x64\Sonance\Sonance.exe
+```
+
+See [win/README.md](win/README.md) for Windows details and [docs/RELEASING.md](docs/RELEASING.md) for signed releases.
 
 Run the engine's tests with:
 
@@ -61,9 +77,11 @@ core/                Rust engine (sonance-core)
   include/sonance.h  the whole C API: 9 functions
   src/               model, edits, undo, effects, DSP, audio I/O, file formats
 app/                 SwiftUI macOS app (Swift package, links libsonance_core.a)
-docs/                manual, architecture and API reference, logo
-tools/               icon generator
-build.sh             builds everything into build/Sonance.app
+win/                 WinUI 3 Windows app (C#, P/Invoke to sonance_core.dll), installer
+docs/                manual, architecture and API reference, release guide, logo
+tools/               icon generator, Mac release and signing-secret scripts
+.github/workflows/   CI (engine tests on 3 OSes, both apps) and signed releases
+build.sh             builds the Mac app into build/Sonance.app
 ```
 
 A front end sends **commands** and reads **state** as JSON:
@@ -75,11 +93,11 @@ sn_query(e, "state", "{}", &json);    // tracks, clips, labels, selection, undo,
 sn_query(e, "catalog", "{}", &json);  // every generator/effect and its parameters
 ```
 
-Only the per-frame paths (waveform columns, spectrogram, playhead and meters) have dedicated functions. Menus and effect dialogs are generated from the engine's effect catalog, so a new effect in Rust appears in every front end without UI code. See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, the full command reference, file formats and a plan for the WinUI front end.
+Only the per-frame paths (waveform columns, spectrogram, playhead and meters) have dedicated functions. Menus and effect dialogs are generated from the engine's effect catalog, so a new effect in Rust appears in every front end without UI code. See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, the full command reference, file formats and how the front ends are laid out.
 
 ## Roadmap
 
-- WinUI 3 front end for Windows
+- Linux front end (the engine already builds and tests on Linux)
 - MP3, FLAC and Ogg export
 - Audio device selection and Preferences
 - Envelope and Draw tools

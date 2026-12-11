@@ -12,7 +12,7 @@ Open an [issue](https://github.com/jgoodliffe/Sonance/issues) with:
 
 ## Building
 
-See [README.md](README.md#install). In short: `./build.sh`, then `open build/Sonance.app`.
+See [README.md](README.md#build-from-source). In short: on a Mac `./build.sh`, then `open build/Sonance.app`; on Windows `.\win\build.ps1 -Run`.
 
 For quick iteration on the app alone, after the engine is built once:
 
@@ -22,7 +22,7 @@ For quick iteration on the app alone, after the engine is built once:
 
 ## Where things go
 
-Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first. The rule that matters most: **all editing and audio logic goes in the Rust engine (`core/`)**. Front ends only draw state and send commands. Anything added to a front end alone would have to be written again for Windows.
+Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first. The rule that matters most: **all editing and audio logic goes in the Rust engine (`core/`)**. Front ends only draw state and send commands. Anything added to one front end alone has to be written again for the other, so UI changes should land in both `app/` and `win/` (CI builds both).
 
 - A new edit or feature: add a command in `core/src/engine.rs` (and model changes in `project.rs`), with a test, then call it from the app.
 - A new effect or generator: add it to the catalog in `core/src/effects.rs`. The menu entry and dialog appear automatically.
@@ -31,7 +31,7 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first. The rule that matters m
 ## Before you open a pull request
 
 - `cd core && cargo test --release` passes, and new engine behaviour has a test.
-- `./build.sh` succeeds with no new warnings.
+- `./build.sh` (Mac) and `win\build.ps1` (Windows) succeed with no new warnings. CI builds both on every push, so you can rely on it for the platform you don't have.
 - You tried the change in the app.
 - If you changed anything a user can see, update [docs/MANUAL.md](docs/MANUAL.md). The in-app Help window shows that file, so the manual and the app stay in step.
 - Add a line to [CHANGELOG.md](CHANGELOG.md) under *Unreleased*.
@@ -40,6 +40,7 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first. The rule that matters m
 
 - Rust: `cargo fmt`. Keep the audio callback in `audio.rs` free of locks and allocation.
 - Swift: follow the existing files; keep views small and put logic in `AppModel`.
+- C#: the Windows files mirror the Swift ones (see `win/README.md`); keep the two in step.
 - User-facing text: short, plain sentences; menu names in **bold**, keys in `<kbd>` in the manual.
 
 ## Logo and icon

@@ -1,11 +1,11 @@
 # Sonance Architecture
 
-Sonance is split into a portable **engine** written in Rust and thin, fully native **front ends**. The engine owns every piece of state and every audio operation. A front end draws that state, turns user input into engine commands, and does nothing else. The macOS app is the first front end; a WinUI 3 app for Windows is the next.
+Sonance is split into a portable **engine** written in Rust and thin, fully native **front ends**. The engine owns every piece of state and every audio operation. A front end draws that state, turns user input into engine commands, and does nothing else. There are two front ends: SwiftUI on macOS and WinUI 3 on Windows. They mirror each other file for file.
 
 ```
 ┌──────────────────────────┐   ┌──────────────────────────┐
-│  macOS: SwiftUI (app/)   │   │  Windows: WinUI 3 (todo)  │
-│  Engine.swift wrapper    │   │  P/Invoke wrapper         │
+│  macOS: SwiftUI (app/)   │   │  Windows: WinUI 3 (win/)  │
+│  Engine.swift wrapper    │   │  Engine.cs (P/Invoke)     │
 └────────────┬─────────────┘   └────────────┬─────────────┘
              │        C ABI: core/include/sonance.h        │
 ┌────────────┴───────────────────────────────┴─────────────┐
@@ -146,16 +146,19 @@ A Swift package with two targets: `CSonance` (a system-library module map that l
 | `Dialogs.swift` | Generic effect dialog (built from the catalog), Plot Spectrum, Undo History, Rename. |
 | `Help.swift` | About panel and the Help window, which renders `docs/MANUAL.md`. |
 
-## Writing the WinUI front end
+## The Windows front end (`win/`)
 
-Everything a front end needs is in the C API above. A Windows port is:
+A WinUI 3 app (.NET 8, Windows App SDK, unpackaged and self-contained) for x64 and ARM64. `sonance-core` is built as `sonance_core.dll` for `x86_64-pc-windows-msvc` / `aarch64-pc-windows-msvc` (cpal uses WASAPI) and loaded with `[LibraryImport]`. The UI is written in C# rather than XAML so it reads like the Swift app; see [win/README.md](../win/README.md) for the file-by-file map.
 
-1. Build `sonance-core` for `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc` as a `cdylib` (cpal uses WASAPI there; nothing else is platform-specific).
-2. Write a C# wrapper with `[LibraryImport]` for the nine functions. Marshal strings as UTF-8, and free returned strings with `sn_string_free`.
-3. Mirror `AppModel`: after each command, query `state` and update observable properties; poll `sn_transport` on a `DispatcherTimer` (30 Hz).
-4. Draw lanes with Win2D (`CanvasControl`) from `sn_waveform` columns, cached per `version`.
-5. Build the Generate/Effect/Analyze menus and dialogs from `catalog`.
-6. Reuse the manual: render `docs/MANUAL.md` in a WebView2 help window.
+- `AppModel` mirrors the Swift `AppModel`: after each command it queries `state`, and it polls `sn_transport` on a 33 ms `DispatcherQueueTimer`.
+- Lanes are drawn with Win2D (`CanvasControl`) from `sn_waveform` columns; spectrograms are cached per track `version`.
+- Generate, Effect and Analyze menus and their dialogs are built from `catalog`.
+- The manual is `docs/MANUAL.md`, rendered by Markdig into WebView2, with Mac key names rewritten for Windows (⌘ → Ctrl, ⌥ → Alt).
+- Shortcuts are the Mac ones with ⌘ → Ctrl and ⌥ → Alt; F1 opens the manual.
+
+## Builds and releases
+
+`.github/workflows/ci.yml` runs the engine tests on macOS, Windows and Linux and builds both apps on every push. `.github/workflows/release.yml` runs on a `v*` tag: a universal, Developer ID–signed and notarized DMG; Windows installers and portable zips for x64 and ARM64 (code-signed when signing secrets are set); checksums and Sigstore build provenance. See [RELEASING.md](RELEASING.md).
 
 ## Adding an effect
 
