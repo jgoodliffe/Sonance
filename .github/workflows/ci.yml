@@ -71,6 +71,11 @@ jobs:
         shell: pwsh
         run: |
           $dir = "$env:LOCALAPPDATA\Sonance"
+          $dumps = "$env:RUNNER_TEMP\dumps"
+          New-Item -ItemType Directory -Force $dumps | Out-Null
+          $wer = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Sonance.exe'
+          New-Item -Force $wer | Out-Null
+          Set-ItemProperty $wer DumpFolder $dumps; Set-ItemProperty $wer DumpType 2 -Type DWord
           Remove-Item "$dir\smoke.txt", "$dir\crash.log" -ErrorAction SilentlyContinue
           $p = Start-Process dist/win-x64/Sonance/Sonance.exe -ArgumentList '--smoke-test' -PassThru
           if (-not $p.WaitForExit(60000)) { Stop-Process -Id $p.Id; throw 'Sonance did not finish the smoke test in 60 s' }
@@ -80,6 +85,12 @@ jobs:
             Write-Host "Exit code $($p.ExitCode), smoke result: $result"
             Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-3) } -ErrorAction SilentlyContinue |
               Where-Object { $_.ProviderName -in '.NET Runtime', 'Application Error' } | Format-List TimeCreated, ProviderName, Message
+            Start-Sleep -Seconds 5
+            $cdb = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            $dump = Get-ChildItem $dumps -Filter *.dmp | Select-Object -First 1
+            if ($cdb -and $dump) {
+              & $cdb.FullName -z $dump.FullName -c "!analyze -v; .ecxr; kn 40; q" | Select-String -NotMatch '^\s*$' | Select-Object -Last 150
+            } else { Write-Host "No dump or cdb (cdb: $cdb, dump: $dump)" }
             throw 'Smoke test failed'
           }
           Write-Host 'Smoke test passed'

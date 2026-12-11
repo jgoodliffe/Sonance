@@ -22,11 +22,19 @@ public partial class App : Application
         catch { /* nothing more we can do */ }
     }
 
+    /// <summary>Startup breadcrumbs for --smoke-test runs.</summary>
+    public static void Trace(string step)
+    {
+        if (Environment.GetCommandLineArgs().Contains("--smoke-test")) LogCrash("Trace", step);
+    }
+
     public App()
     {
         AppDomain.CurrentDomain.UnhandledException += (_, e) => LogCrash("AppDomain", e.ExceptionObject);
         TaskScheduler.UnobservedTaskException += (_, e) => { LogCrash("Task", e.Exception); e.SetObserved(); };
         InitializeComponent();
+        DebugSettings.XamlResourceReferenceFailed += (_, e) => LogCrash("Resource", e.Message);
+        DebugSettings.BindingFailed += (_, e) => LogCrash("Binding", e.Message);
         // WebView2 (the Help window) must not write next to the exe, which may be read-only.
         Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", Path.Combine(DataDir, "WebView2"));
         UnhandledException += (_, e) =>
@@ -42,8 +50,12 @@ public partial class App : Application
         var argv = Environment.GetCommandLineArgs().Skip(1).ToList();
         try
         {
+            Trace("launch");
             Main = new MainWindow();
+            Trace("window built");
             Main.Activate();
+            Trace("activated");
+            Main.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => Trace("first idle"));
         }
         catch (Exception ex)
         {
