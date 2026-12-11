@@ -23,6 +23,10 @@
     <img src="docs/images/screenshot-mac-light.png" width="860" alt="Sonance on macOS: a speech recording with a selection, the large time display counting down in the toolbar">
   </picture>
 </p>
+<p align="center">
+  <img src="docs/images/screenshot-windows.png" width="600" alt="Sonance on Windows 11 with an audio track, a label track and the time display">
+  <br><sub>macOS (top) and Windows 11</sub>
+</p>
 
 ---
 
