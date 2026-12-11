@@ -26,6 +26,8 @@ pub struct Engine {
     version: u64,
     rec_start: f64,
     pub last_error: String,
+    /// Sample rate for new projects (Preferences ▸ Audio).
+    default_rate: u32,
 }
 
 impl Default for Engine {
@@ -63,6 +65,7 @@ impl Engine {
             version: 1,
             rec_start: 0.0,
             last_error: String::new(),
+            default_rate: 44100,
         }
     }
 
@@ -106,7 +109,8 @@ impl Engine {
         match name {
             // project / files
             "new" => {
-                self.reset(Project::default(), "Created new project");
+                let p = Project { rate: self.default_rate, ..Project::default() };
+                self.reset(p, "Created new project");
                 Ok(Value::Null)
             }
             "open" => {
@@ -407,9 +411,47 @@ impl Engine {
             "record" => {
                 self.rec_start = f(a, "t0").unwrap_or(self.project.sel0);
                 self.audio.start_recording()?;
-                // Play existing tracks while recording (overdub).
-                self.audio.set_project(Arc::new(self.project.clone()));
+                // Play existing tracks while recording (overdub), or just run
+                // the clock with nothing audible.
+                let mut p = self.project.clone();
+                if !self.audio.prefs.overdub {
+                    p.tracks.iter_mut().for_each(|t| t.mute = true);
+                }
+                self.audio.set_project(Arc::new(p));
                 let _ = self.audio.play(self.rec_start, 0.0, false);
+                Ok(Value::Null)
+            }
+            "audio_settings" => {
+                // Every key is optional; an empty device name means the default.
+                let p = &mut self.audio.prefs;
+                let dev = |k: &str| a.get(k).and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(String::from);
+                if a.get("output").is_some() {
+                    p.output = dev("output");
+                }
+                if a.get("input").is_some() {
+                    p.input = dev("input");
+                }
+                if let Some(v) = a.get("buffer").and_then(|v| v.as_u64()) {
+                    p.buffer = v.min(16384) as u32;
+                }
+                if let Some(v) = a.get("record_channels").and_then(|v| v.as_u64()) {
+                    p.record_channels = v.min(2) as u32;
+                }
+                if let Some(v) = f(a, "latency_ms") {
+                    p.latency_ms = v.clamp(-1000.0, 1000.0);
+                }
+                if let Some(v) = b(a, "overdub") {
+                    p.overdub = v;
+                }
+                if let Some(v) = a.get("default_rate").and_then(|v| v.as_u64()) {
+                    self.default_rate = (v as u32).clamp(8000, 384_000);
+                    // An untouched empty project takes the new rate too.
+                    if self.project.tracks.is_empty() && self.history.len() == 1 && self.project.rate != self.default_rate {
+                        self.project.rate = self.default_rate;
+                        self.history[0].0.rate = self.default_rate;
+                        self.version += 1;
+                    }
+                }
                 Ok(Value::Null)
             }
 
@@ -422,6 +464,15 @@ impl Engine {
             "state" => Ok(self.state()),
             "catalog" => Ok(serde_json::to_value(effects::catalog()).unwrap()),
             "export_formats" => Ok(crate::export::formats()),
+            "audio_devices" => Ok(crate::audio::devices()),
+            "audio_settings" => {
+                let p = &self.audio.prefs;
+                Ok(json!({
+                    "output": p.output, "input": p.input, "buffer": p.buffer,
+                    "record_channels": p.record_channels, "latency_ms": p.latency_ms,
+                    "overdub": p.overdub, "default_rate": self.default_rate,
+                }))
+            }
             "history" => Ok(json!({
                 "index": self.idx,
                 "entries": self.history.iter().map(|(_, d)| d).collect::<Vec<_>>(),
@@ -1344,6 +1395,22 @@ mod tests {
         assert!(text.contains("| C      | %      | G      |"), "{text}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn audio_settings_round_trip_and_default_rate() {
+        let mut e = Engine::new();
+        e.command("audio_settings", &json!({"output": "Nope", "buffer": 256, "record_channels": 1, "latency_ms": 12.5, "overdub": false, "default_rate": 48000})).unwrap();
+        let q = e.query("audio_settings", &json!({})).unwrap();
+        assert_eq!(q["output"], "Nope");
+        assert_eq!(q["buffer"], 256);
+        assert_eq!(q["overdub"], false);
+        assert_eq!(e.project.rate, 48000, "an empty new project follows the default rate");
+        e.command("audio_settings", &json!({"output": ""})).unwrap();
+        assert!(e.query("audio_settings", &json!({})).unwrap()["output"].is_null());
+        e.command("new", &json!({})).unwrap();
+        assert_eq!(e.project.rate, 48000);
+        assert!(e.query("audio_devices", &json!({})).unwrap()["outputs"].is_array());
     }
 
     #[test]

@@ -471,6 +471,8 @@ public sealed partial class MainWindow : Window
         Item(e, "Select None", () => M.Edit("select_none"), VirtualKey.A, CtrlShift);
         Sep(e);
         Item(e, "Undo History…", () => _ = Dialogs.HistoryAsync(), VirtualKey.H, CtrlShift);
+        Sep(e);
+        Item(e, "Preferences…", () => _ = M.PreferencesAsync(), VirtualKey.P, Ctrl);
 
         // View
         var v = Top("View").Items;

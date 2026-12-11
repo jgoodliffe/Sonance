@@ -34,6 +34,11 @@ struct SonanceApp: App {
         .windowToolbarStyle(.unified(showsTitle: true))
         .commands { AppCommands(model: model) }
 
+        Settings {
+            SettingsView()
+                .environment(model)
+        }
+
         Window("Sonance Manual", id: "help") {
             HelpView()
         }

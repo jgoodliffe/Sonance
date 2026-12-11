@@ -164,7 +164,7 @@ final class AppModel {
     static let vrulerWidth: CGFloat = 36
 
     private init() {
-        refresh()
+        applyAudioSettings()
         catalog = (try? engine.query("catalog", as: [EffectSpec].self)) ?? []
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { _ in
             MainActor.assumeIsolated { AppModel.shared.tick() }

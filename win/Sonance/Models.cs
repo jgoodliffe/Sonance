@@ -180,3 +180,53 @@ public sealed class ExportSettings
         catch { }
     }
 }
+
+// MARK: Preferences
+
+public sealed class AudioDevices
+{
+    public List<string> Outputs { get; set; } = [];
+    public List<string> Inputs { get; set; } = [];
+    public string? DefaultOutput { get; set; }
+    public string? DefaultInput { get; set; }
+}
+
+/// <summary>Edit ▸ Preferences, in %LOCALAPPDATA%\Sonance\settings.json.</summary>
+public sealed class AudioSettings
+{
+    /// <summary>Device names; "" = the system default.</summary>
+    public string Output { get; set; } = "";
+    public string Input { get; set; } = "";
+    /// <summary>Frames per buffer; 0 = automatic.</summary>
+    public int Buffer { get; set; }
+    /// <summary>0 = as the device records, 1 = mono, 2 = stereo.</summary>
+    public int RecordChannels { get; set; }
+    public double LatencyMs { get; set; }
+    public bool Overdub { get; set; } = true;
+    public int DefaultRate { get; set; } = 44100;
+
+    private static string FilePath => Path.Combine(App.DataDir, "settings.json");
+
+    public static AudioSettings Load()
+    {
+        try { return System.Text.Json.JsonSerializer.Deserialize<AudioSettings>(File.ReadAllText(FilePath)) ?? new(); }
+        catch { return new(); }
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(App.DataDir);
+            File.WriteAllText(FilePath, System.Text.Json.JsonSerializer.Serialize(this));
+        }
+        catch { }
+    }
+
+    /// <summary>The arguments of the engine's audio_settings command.</summary>
+    public object EngineArgs() => new
+    {
+        output = Output, input = Input, buffer = Buffer, record_channels = RecordChannels,
+        latency_ms = LatencyMs, overdub = Overdub, default_rate = DefaultRate,
+    };
+}

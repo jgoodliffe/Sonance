@@ -40,16 +40,84 @@ fn getp(a: &AtomicU32) -> f32 {
     f32::from_bits(a.load(Relaxed))
 }
 
+/// Audio preferences (Preferences ▸ Audio in the front ends).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AudioPrefs {
+    /// Device names; None = the system default.
+    pub output: Option<String>,
+    pub input: Option<String>,
+    /// Frames per buffer; 0 = the device default.
+    pub buffer: u32,
+    /// 0 = as the device delivers (up to 2), 1 = mono, 2 = stereo.
+    pub record_channels: u32,
+    /// Milliseconds cut from the start of each recording, to line it up with
+    /// the tracks heard while recording. Negative values shift it later.
+    pub latency_ms: f64,
+    /// Play the other tracks while recording.
+    pub overdub: bool,
+}
+
 pub struct AudioIo {
     pub shared: Arc<Shared>,
     out: Option<cpal::Stream>,
     input: Option<cpal::Stream>,
+    pub prefs: AudioPrefs,
 }
 
 impl Default for AudioIo {
     fn default() -> Self {
-        AudioIo { shared: Arc::new(Shared::default()), out: None, input: None }
+        AudioIo {
+            shared: Arc::new(Shared::default()),
+            out: None,
+            input: None,
+            prefs: AudioPrefs { overdub: true, ..Default::default() },
+        }
     }
+}
+
+/// Names of the output and input devices, and the defaults.
+pub fn devices() -> serde_json::Value {
+    let host = cpal::default_host();
+    fn names<I: Iterator<Item = cpal::Device>>(it: Result<I, cpal::DevicesError>) -> Vec<String> {
+        let mut v: Vec<String> = it.map(|d| d.filter_map(|d| d.name().ok()).collect()).unwrap_or_default();
+        v.dedup();
+        v
+    }
+    serde_json::json!({
+        "outputs": names(host.output_devices()),
+        "inputs": names(host.input_devices()),
+        "default_output": host.default_output_device().and_then(|d| d.name().ok()),
+        "default_input": host.default_input_device().and_then(|d| d.name().ok()),
+    })
+}
+
+/// The named device, or the default when it is unset or no longer connected.
+fn pick(name: &Option<String>, output: bool) -> Option<cpal::Device> {
+    let host = cpal::default_host();
+    if let Some(n) = name {
+        let found = if output { host.output_devices().ok() } else { host.input_devices().ok() }
+            .and_then(|mut it| it.find(|d| d.name().ok().as_deref() == Some(n.as_str())));
+        if found.is_some() {
+            return found;
+        }
+    }
+    if output { host.default_output_device() } else { host.default_input_device() }
+}
+
+/// The device's default config with the preferred buffer size, when the
+/// device supports it.
+fn with_buffer(cfg: &cpal::SupportedStreamConfig, frames: u32) -> cpal::StreamConfig {
+    let mut c = cfg.config();
+    if frames > 0 {
+        let ok = match cfg.buffer_size() {
+            cpal::SupportedBufferSize::Range { min, max } => (*min..=*max).contains(&frames),
+            cpal::SupportedBufferSize::Unknown => true,
+        };
+        if ok {
+            c.buffer_size = cpal::BufferSize::Fixed(frames);
+        }
+    }
+    c
 }
 
 /// Mix all audible tracks of `p` for project samples `[start, start+n)`.
@@ -122,14 +190,14 @@ impl AudioIo {
         s.paused.store(false, Relaxed);
         s.playing.store(true, Relaxed);
 
-        let host = cpal::default_host();
-        let dev = host.default_output_device().ok_or("No audio output device")?;
+        let dev = pick(&self.prefs.output, true).ok_or("No audio output device")?;
         let cfg = dev.default_output_config().map_err(|e| e.to_string())?;
+        let sc = with_buffer(&cfg, self.prefs.buffer);
         let stream = match cfg.sample_format() {
-            cpal::SampleFormat::F32 => build_out::<f32>(&dev, &cfg.config(), s.clone()),
-            cpal::SampleFormat::I16 => build_out::<i16>(&dev, &cfg.config(), s.clone()),
-            cpal::SampleFormat::I32 => build_out::<i32>(&dev, &cfg.config(), s.clone()),
-            cpal::SampleFormat::U16 => build_out::<u16>(&dev, &cfg.config(), s.clone()),
+            cpal::SampleFormat::F32 => build_out::<f32>(&dev, &sc, s.clone()),
+            cpal::SampleFormat::I16 => build_out::<i16>(&dev, &sc, s.clone()),
+            cpal::SampleFormat::I32 => build_out::<i32>(&dev, &sc, s.clone()),
+            cpal::SampleFormat::U16 => build_out::<u16>(&dev, &sc, s.clone()),
             f => return Err(format!("Unsupported output sample format {f:?}")),
         }?;
         stream.play().map_err(|e| e.to_string())?;
@@ -154,17 +222,17 @@ impl AudioIo {
     }
 
     pub fn start_recording(&mut self) -> Result<(), String> {
-        let host = cpal::default_host();
-        let dev = host.default_input_device().ok_or("No audio input device")?;
+        let dev = pick(&self.prefs.input, false).ok_or("No audio input device")?;
         let cfg = dev.default_input_config().map_err(|e| e.to_string())?;
+        let sc = with_buffer(&cfg, self.prefs.buffer);
         let s = self.shared.clone();
         s.rec.lock().unwrap().clear();
         s.rec_channels.store(cfg.channels() as u32, Relaxed);
         s.rec_rate.store(cfg.sample_rate().0, Relaxed);
         let stream = match cfg.sample_format() {
-            cpal::SampleFormat::F32 => build_in::<f32>(&dev, &cfg.config(), s.clone()),
-            cpal::SampleFormat::I16 => build_in::<i16>(&dev, &cfg.config(), s.clone()),
-            cpal::SampleFormat::I32 => build_in::<i32>(&dev, &cfg.config(), s.clone()),
+            cpal::SampleFormat::F32 => build_in::<f32>(&dev, &sc, s.clone()),
+            cpal::SampleFormat::I16 => build_in::<i16>(&dev, &sc, s.clone()),
+            cpal::SampleFormat::I32 => build_in::<i32>(&dev, &sc, s.clone()),
             f => return Err(format!("Unsupported input sample format {f:?}")),
         }?;
         s.recording.store(true, Relaxed);
@@ -181,7 +249,8 @@ impl AudioIo {
         s.rec.lock().unwrap().len() as f64 / ch / rate
     }
 
-    /// Stop recording; returns (device rate, de-interleaved channels, max 2).
+    /// Stop recording; returns (device rate, de-interleaved channels, max 2),
+    /// with the latency compensation and channel preference applied.
     pub fn stop_recording(&mut self) -> Option<(u32, Vec<Vec<f32>>)> {
         if self.input.is_none() {
             return None;
@@ -199,7 +268,8 @@ impl AudioIo {
                 out[c].push(frame[c]);
             }
         }
-        Some((self.shared.rec_rate.load(Relaxed), out))
+        let rate = self.shared.rec_rate.load(Relaxed);
+        Some((rate, shape_recording(out, rate, &self.prefs)))
     }
 }
 
@@ -313,4 +383,42 @@ where
         None,
     )
     .map_err(|e| e.to_string())
+}
+
+/// Applies the recording preferences: latency compensation (cut from the start
+/// when positive, silence added when negative) and mono/stereo.
+pub fn shape_recording(mut chans: Vec<Vec<f32>>, rate: u32, p: &AudioPrefs) -> Vec<Vec<f32>> {
+    let shift = (p.latency_ms.abs() / 1000.0 * rate as f64).round() as usize;
+    for c in chans.iter_mut() {
+        if p.latency_ms > 0.0 {
+            c.drain(..shift.min(c.len()));
+        } else if shift > 0 {
+            c.splice(0..0, std::iter::repeat(0.0).take(shift));
+        }
+    }
+    match (p.record_channels, chans.len()) {
+        (1, 2) => {
+            let (l, r) = (&chans[0], &chans[1]);
+            vec![l.iter().zip(r).map(|(a, b)| (a + b) * 0.5).collect()]
+        }
+        (2, 1) => vec![chans[0].clone(), chans[0].clone()],
+        _ => chans,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recording_latency_and_channels() {
+        let p = AudioPrefs { latency_ms: 10.0, record_channels: 1, ..Default::default() };
+        let out = shape_recording(vec![vec![1.0; 1000], vec![0.0; 1000]], 1000, &p);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].len(), 990);
+        assert_eq!(out[0][0], 0.5);
+        let p = AudioPrefs { latency_ms: -5.0, record_channels: 2, ..Default::default() };
+        let out = shape_recording(vec![vec![1.0; 100]], 1000, &p);
+        assert_eq!((out.len(), out[0].len(), out[1][0], out[1][5]), (2, 105, 0.0, 1.0));
+    }
 }

@@ -59,6 +59,7 @@ public sealed partial class AppModel
 
     private AppModel()
     {
+        ApplyAudioSettings(AudioSettings.Load());
         Refresh();
         Catalog = SafeQuery<List<EffectSpec>>("catalog") ?? [];
         var dq = DispatcherQueue.GetForCurrentThread();
@@ -78,6 +79,23 @@ public sealed partial class AppModel
         var s = SafeQuery<ProjectState>("state");
         if (s is not null) State = s;
         StateChanged?.Invoke();
+    }
+
+    /// <summary>Sends the audio preferences to the engine.</summary>
+    public void ApplyAudioSettings(AudioSettings s)
+    {
+        try { Engine.Command("audio_settings", s.EngineArgs()); } catch (Exception) { }
+    }
+
+    /// <summary>Edit ▸ Preferences…</summary>
+    public async Task PreferencesAsync()
+    {
+        var devices = SafeQuery<AudioDevices>("audio_devices") ?? new AudioDevices();
+        var s = await Dialogs.PreferencesAsync(AudioSettings.Load(), devices);
+        if (s is null) return;
+        s.Save();
+        ApplyAudioSettings(s);
+        Refresh();
     }
 
     public T? SafeQuery<T>(string name, object? args = null)

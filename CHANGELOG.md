@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Preferences** (Sonance ▸ Settings… on the Mac, Edit ▸ Preferences… on Windows): playback and recording devices, recording channels, overdub on or off, latency compensation, buffer size and the sample rate for new projects. The Mac's General tab chooses the time display mode and automatic update checks.
+- **A designed disk image**: the Mac DMG opens on a window with a waveform arrow from Sonance to Applications.
+- `hls2m4a/`: a small command-line tool that saves an HLS audio stream as M4A without re-encoding.
+
+### Changed
+- Mac: the level meters are larger, drawn as LED segments with green, yellow and red zones.
+
+### Fixed
+- Mac: the large time display spilled out of the toolbar on macOS 26 and later.
+- Hls2M4a: fMP4 streams failed ("Cannot Open") because the init segment was never downloaded; encrypted streams now stop with a message.
+
 ## 0.4.0 — 2026-12-11
 
 ### Added

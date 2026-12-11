@@ -176,6 +176,68 @@ public static class Dialogs
         return new ExportRequest(s, chosen, nameBox.Text.Trim(), folder);
     }
 
+    /// <summary>Edit ▸ Preferences: audio devices, recording and quality. Null if cancelled.</summary>
+    public static async Task<AudioSettings?> PreferencesAsync(AudioSettings s, AudioDevices devices)
+    {
+        // A device list: "System default (name)" first, then every device; a saved
+        // device that is not connected stays listed so the setting is not lost.
+        ComboBox DeviceBox(string header, string current, List<string> names, string? system)
+        {
+            var values = new List<string> { "" };
+            values.AddRange(names);
+            if (current.Length > 0 && !names.Contains(current)) values.Add(current);
+            var labels = values.Select(v => v.Length == 0 ? (system is null ? "System default" : $"System default ({system})")
+                : names.Contains(v) ? v : $"{v} (not connected)").ToList();
+            return new ComboBox { Header = header, ItemsSource = labels, Tag = values, MinWidth = 380,
+                SelectedIndex = Math.Max(0, values.IndexOf(current)) };
+        }
+        string Chosen(ComboBox c) => ((List<string>)c.Tag)[Math.Max(0, c.SelectedIndex)];
+
+        var output = DeviceBox("Playback device", s.Output, devices.Outputs, devices.DefaultOutput);
+        var input = DeviceBox("Recording device", s.Input, devices.Inputs, devices.DefaultInput);
+        var channels = new ComboBox { Header = "Recording channels", MinWidth = 220,
+            ItemsSource = new[] { "As the device records", "Mono", "Stereo" }, SelectedIndex = Math.Clamp(s.RecordChannels, 0, 2) };
+        var overdub = new CheckBox { Content = "Play other tracks while recording (overdub)", IsChecked = s.Overdub };
+        var latency = new NumberBox { Header = "Latency compensation (ms)", Value = s.LatencyMs, Minimum = -1000, Maximum = 1000,
+            SmallChange = 1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, MinWidth = 220,
+            Description = "If overdubs land late, enter how many milliseconds to move new recordings earlier." };
+        int[] buffers = [0, 64, 128, 256, 512, 1024, 2048, 4096];
+        var buffer = new ComboBox { Header = "Buffer size", MinWidth = 260,
+            ItemsSource = buffers.Select(b => b == 0 ? "Automatic" : $"{b} samples ({b / 48.0:0.0} ms)").ToList(),
+            SelectedIndex = Math.Max(0, Array.IndexOf(buffers, s.Buffer)) };
+        var rate = new ComboBox { Header = "Sample rate for new projects", MinWidth = 260,
+            ItemsSource = ExportRates.Select(r => $"{r:N0} Hz").ToList(),
+            SelectedIndex = Math.Max(0, Array.IndexOf(ExportRates, s.DefaultRate)) };
+
+        TextBlock Heading(string t) => new() { Text = t, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) };
+        var root = new StackPanel { Spacing = 10, MinWidth = 420, Children =
+        {
+            Heading("Playback"), output,
+            Heading("Recording"), input, channels, overdub, latency,
+            Heading("Quality"), rate, buffer,
+            new TextBlock { Text = "Smaller buffers respond faster; raise it if playback or recording crackles.", TextWrapping = TextWrapping.Wrap, Opacity = 0.7 },
+        } };
+        var r = await ShowAsync(new ContentDialog
+        {
+            Title = "Preferences",
+            Content = new ScrollViewer { Content = root, MaxHeight = 560 },
+            PrimaryButtonText = "OK",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+        }, 560);
+        if (r != ContentDialogResult.Primary) return null;
+        return new AudioSettings
+        {
+            Output = Chosen(output),
+            Input = Chosen(input),
+            RecordChannels = Math.Max(0, channels.SelectedIndex),
+            Overdub = overdub.IsChecked == true,
+            LatencyMs = double.IsNaN(latency.Value) ? 0 : latency.Value,
+            Buffer = buffers[Math.Max(0, buffer.SelectedIndex)],
+            DefaultRate = ExportRates[Math.Max(0, rate.SelectedIndex)],
+        };
+    }
+
     /// <summary>Asks whether to replace an existing file.</summary>
     public static async Task<bool> ConfirmReplaceAsync(string file)
     {

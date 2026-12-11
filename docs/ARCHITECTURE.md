@@ -91,6 +91,7 @@ Arguments are a JSON object; times are seconds; track ids are unsigned 64-bit in
 | `import` | `path` | |
 | `export` | `path`; `format` (`wav`, `aiff`, `flac`, `mp3`, `ogg`; default from the extension); format options `bits` (WAV 8/16/24/32 = float, AIFF and FLAC 16/24), `mp3` (`cbr320` … `cbr32`, `v0` … `v9`), `ogg_quality` (0–10); `channels` (1, 2, or 0 = as mixed); `rate` (Hz, 0 = project); `range` (`project`/`selection`); `trim` (start at the first clip) | `{path, rate, channels, seconds}` |
 | `export_multiple` | `dir`, plus `format`, its options, `channels` and `rate` as for `export` | `{files: [path]}` |
+| `audio_settings` | any of `output`, `input` (device names, `""` = system default), `buffer` (frames, 0 = automatic), `record_channels` (0 = as recorded, 1, 2), `latency_ms`, `overdub` (bool), `default_rate` (Hz for new projects) | |
 | `export_labels` / `import_labels` | `path` | |
 | `set_rate` | `rate` (resamples all audio) | |
 | `undo`, `redo` | | |
@@ -122,6 +123,8 @@ Arguments are a JSON object; times are seconds; track ids are unsigned 64-bit in
 | `state` | | The whole project for drawing: `rate, sel0, sel1, duration, version, can_undo, can_redo, undo_desc, redo_desc, dirty, playing, paused, recording, clipboard`, and `tracks[]` with `id, name, kind ("audio"/"label"), channels, gain_db, pan, mute, solo, selected, view, clips[{start, end}], labels[{t0, t1, text}]`. `version` increases whenever audio data changes, so a front end can cache waveforms. |
 | `catalog` | | `[{id, name, category ("generate"/"effect"/"analyze"), group, params[{key, label, kind ("float"/"int"/"choice"/"bool"), min, max, default, unit, choices}]}]` |
 | `export_formats` | | `[{id, name, ext, options[{key, label, default, choices[{value, label}]}]}]`, for the Export dialogs |
+| `audio_devices` | | `{outputs: [name], inputs: [name], default_output, default_input}` |
+| `audio_settings` | | the current preferences, as below |
 | `history` | | `{index, entries: [description]}` |
 | `selection_peak` | | `{peak}` (linear) |
 | `spectrum` | `size` (FFT size, 128–65536) | `{rate, size, db: [..]}` (`size/2` bins from 0 Hz) |

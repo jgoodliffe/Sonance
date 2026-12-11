@@ -18,7 +18,7 @@ Download the latest version from the [Releases page](https://github.com/jgoodlif
 
 **macOS 14 (Sonoma) or later**, Apple silicon or Intel: download `Sonance-<version>-mac.dmg`, open it and drag **Sonance** to **Applications**. The app is signed with a Developer ID and notarized by Apple, so it opens normally.
 
-**Updates (Mac).** Sonance checks for new versions with **Sonance ▸ Check for Updates…**. On its second launch it asks whether to check automatically once a day. Updates are downloaded from the GitHub release, checked against the project's signing key, and installed when you choose **Install and Relaunch**. The Windows app doesn't update itself yet: download the new installer and run it over the old one.
+**Updates (Mac).** Sonance checks for new versions with **Sonance ▸ Check for Updates…**. On its second launch it asks whether to check automatically once a day; you can change that later in **Sonance ▸ Settings ▸ General**. Updates are downloaded from the GitHub release, checked against the project's signing key, and installed when you choose **Install and Relaunch**. The Windows app doesn't update itself yet: download the new installer and run it over the old one.
 
 **Windows 10 (version 1809) or later, or Windows 11**: download `Sonance-<version>-win-x64-setup.exe` (or `win-arm64` for ARM PCs such as Snapdragon laptops) and run it. It installs for your account only, without needing administrator rights, and adds Sonance to the Start menu. If you'd rather not install anything, the `portable.zip` runs from any folder: unzip it and open `Sonance.exe`. The Help window needs the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 normally include.
 
@@ -96,7 +96,7 @@ Label tracks have a simpler panel: a count of labels and an **Add Label** button
 
 ### Level meters
 
-The two meters in the toolbar show the recording input (microphone icon) and the playback output (speaker icon), left channel above right. A thin line holds each recent peak. Red near the right edge means you are close to clipping.
+The two meters in the toolbar show the recording input (microphone icon) and the playback output (speaker icon), left channel above right. Each meter runs from −60 dB on the left to 0 dB on the right: green up to about −12 dB, yellow to −3 dB, then red. A thin line holds each recent peak, and turns red if the signal clipped.
 
 ---
 
@@ -140,13 +140,24 @@ Clicking the timeline starts playback from where you click. While playing, the v
 
 ### Recording
 
-Press <kbd>R</kbd> or the red Record button. Sonance records from the system's default input device onto a **new track** that starts at the cursor. Your existing tracks play while you record, so you can overdub. Stop recording with <kbd>R</kbd>, <kbd>Space</kbd> or the Stop button.
+Press <kbd>R</kbd> or the red Record button. Sonance records from the input device chosen in Preferences (the system default unless you change it) onto a **new track** that starts at the cursor. Your existing tracks play while you record, so you can overdub (turn this off in Preferences). Stop recording with <kbd>R</kbd>, <kbd>Space</kbd> or the Stop button.
 
 The first time you record, macOS asks for permission to use the microphone. If you said no, turn it on in **System Settings ▸ Privacy & Security ▸ Microphone**. On Windows, recording needs **Settings ▸ Privacy & security ▸ Microphone ▸ Let desktop apps access your microphone** to be on.
 
-Recordings are converted to the project rate. Mono and stereo inputs are kept as they are; inputs with more channels are recorded as stereo.
+Recordings are converted to the project rate. Mono and stereo inputs are kept as they are, and inputs with more channels are recorded as stereo, unless you choose Mono or Stereo in Preferences.
 
-Sonance uses the default input and output devices set in **System Settings ▸ Sound**. There is no device picker yet.
+### Preferences
+
+**Sonance ▸ Settings…** (<kbd>⌘,</kbd>) on the Mac, **Edit ▸ Preferences…** (<kbd>Ctrl+P</kbd>) on Windows. Changes take effect the next time you play or record.
+
+- **Playback device** and **Recording device**: *System default* follows the device chosen in your system's sound settings. If a chosen device is unplugged, Sonance uses the system default until it's back.
+- **Recording channels**: as the device records, or always mono (left and right mixed) or always stereo (a mono input copied to both sides).
+- **Play other tracks while recording (overdub)**: on by default. Turn it off to record in silence.
+- **Latency compensation**: if recordings land a little late against the tracks you heard while recording, enter how many milliseconds to move new recordings earlier. To measure it, record a click track's sound back through a microphone and compare the two.
+- **Sample rate for new projects**: used by **File ▸ New** and by the empty project Sonance starts with. Importing audio into an empty project still uses the file's rate.
+- **Buffer size**: *Automatic* lets the device decide. Smaller buffers respond faster; larger ones are safer if you hear crackles or dropouts.
+
+On the Mac, the **General** tab also chooses what the large time display shows and whether to check for updates automatically.
 
 ---
 
