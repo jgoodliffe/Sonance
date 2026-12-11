@@ -514,14 +514,17 @@ final class AppModel {
 
     func open(urls: [URL]) {
         for url in urls {
-            if url.pathExtension.lowercased() == "sonance" {
+            switch url.pathExtension.lowercased() {
+            case "sonance":
                 guard confirmDiscard() else { return }
                 if run("open", ["path": url.path]) {
                     fileURL = url
                     NSDocumentController.shared.noteNewRecentDocumentURL(url)
                     zoomFit()
                 }
-            } else {
+            case "m3u8", "m3u":
+                Task { await importHls(url) }
+            default:
                 importAudio(url)
             }
         }
