@@ -70,11 +70,12 @@ struct MainToolbar: ToolbarContent {
             }
         }
         ToolbarItem(placement: .primaryAction) {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 MeterBar(symbol: "mic.fill", l: model.meters[2], r: model.meters[3], holdL: model.meterHold[2], holdR: model.meterHold[3])
                 MeterBar(symbol: "speaker.wave.2.fill", l: model.meters[0], r: model.meters[1], holdL: model.meterHold[0], holdR: model.meterHold[1])
             }
-            .frame(width: 150)
+            .frame(width: 250)
+            .padding(.horizontal, 6)
             .help("Recording and playback levels")
         }
     }
@@ -104,9 +105,9 @@ struct TimeDisplay: View {
 
         HStack(spacing: 14) {
             Button { countdown.toggle() } label: {
-                VStack(spacing: 0) {
+                VStack(spacing: -1) {
                     Text((showCountdown ? "−" : " ") + Self.lcd(value))
-                        .font(.system(size: 24, weight: .medium, design: .rounded).monospacedDigit())
+                        .font(.system(size: 21, weight: .medium, design: .rounded).monospacedDigit())
                         .foregroundStyle(model.recording ? Color.red : Color.primary)
                         .contentTransition(.numericText())
                     HStack(spacing: 5) {
@@ -115,7 +116,7 @@ struct TimeDisplay: View {
                         Text("·")
                         Text(showCountdown ? "REMAINING" : "POSITION")
                     }
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .tracking(0.6)
                 }
@@ -124,7 +125,7 @@ struct TimeDisplay: View {
             .buttonStyle(.plain)
             .help(countdown ? "Showing time remaining. Click to show position." : "Showing position. Click to count down to the end.")
 
-            Divider().frame(height: 30)
+            Divider().frame(height: 24)
 
             Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 1) {
                 GridRow {
@@ -138,17 +139,31 @@ struct TimeDisplay: View {
             }
             .font(.system(size: 10, weight: .medium).monospacedDigit())
         }
+        // Kept inside the toolbar's height: on macOS 26 and later the toolbar
+        // draws its own glass capsule around the item, so no second panel.
         .padding(.horizontal, 14)
-        .padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.quaternary.opacity(0.6)))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.separator.opacity(0.6)))
+        .frame(height: 34)
+        .modifier(TimePanel())
         .fixedSize()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Time display")
     }
 }
 
-/// Horizontal peak meter, -60 dB .. 0 dB.
+/// The rounded panel behind the time display, on systems before the glass toolbar.
+private struct TimePanel: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content
+        } else {
+            content
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.quaternary.opacity(0.6)))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.separator.opacity(0.6)))
+        }
+    }
+}
+
+/// Horizontal peak meter, -60 dB .. 0 dB, drawn as LED segments.
 struct MeterBar: View {
     var symbol: String
     var l: Float
@@ -163,27 +178,29 @@ struct MeterBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 9)).frame(width: 14)
+        HStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 10)).frame(width: 15)
             Canvas { ctx, size in
                 let h = (size.height - 1) / 2
+                let step: CGFloat = 3, seg: CGFloat = 2          // 2 pt segments, 1 pt gaps
+                let n = Int(size.width / step)
                 for (i, (v, hold)) in [(l, holdL), (r, holdR)].enumerated() {
                     let y = CGFloat(i) * (h + 1)
-                    ctx.fill(Path(CGRect(x: 0, y: y, width: size.width, height: h)), with: .color(.black.opacity(0.12)))
-                    let w = size.width * frac(v)
-                    let grad = Gradient(stops: [.init(color: .green, location: 0), .init(color: .yellow, location: 0.8), .init(color: .red, location: 1)])
-                    var c = ctx
-                    c.clip(to: Path(CGRect(x: 0, y: y, width: w, height: h)))
-                    c.fill(Path(CGRect(x: 0, y: y, width: size.width, height: h)),
-                           with: .linearGradient(grad, startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)))
+                    let lit = Int((CGFloat(n) * frac(v)).rounded())
+                    for k in 0..<n {
+                        let t = CGFloat(k) / CGFloat(max(1, n - 1))
+                        // -60 dB at the left: green to -12 dB, yellow to -3 dB, then red.
+                        let color: Color = t > 0.95 ? .red : t > 0.8 ? .yellow : .green
+                        let rect = CGRect(x: CGFloat(k) * step, y: y, width: seg, height: h)
+                        ctx.fill(Path(rect), with: .color(k < lit ? color : color.opacity(0.13)))
+                    }
                     let hx = size.width * frac(hold)
                     if hx > 1 {
-                        ctx.fill(Path(CGRect(x: hx - 1, y: y, width: 2, height: h)), with: .color(hold >= 0.999 ? .red : .primary.opacity(0.6)))
+                        ctx.fill(Path(CGRect(x: hx - 1.5, y: y, width: 2, height: h)), with: .color(hold >= 0.999 ? .red : .primary.opacity(0.75)))
                     }
                 }
             }
-            .frame(height: 11)
-            .overlay(alignment: .bottomTrailing) { EmptyView() }
+            .frame(height: 13)
         }
     }
 }
