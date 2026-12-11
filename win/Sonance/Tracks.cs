@@ -62,7 +62,7 @@ internal static class Fonts
 
 // MARK: - Ruler
 
-public sealed partial class Ruler : UserControl
+public sealed partial class Ruler : Grid
 {
     private static AppModel M => AppModel.Shared;
     private readonly CanvasControl _canvas = new();
@@ -70,7 +70,7 @@ public sealed partial class Ruler : UserControl
     public Ruler()
     {
         Height = 28;
-        Content = _canvas;
+        Children.Add(_canvas);
         _canvas.Draw += OnDraw;
         ActualThemeChanged += (_, _) => Invalidate();
         Tapped += (_, e) => M.PlayFrom(M.Time(e.GetPosition(this).X));
@@ -802,7 +802,7 @@ public sealed partial class TracksView : Grid
 
 // MARK: - Track control panel
 
-public sealed partial class TrackPanel : UserControl
+public sealed partial class TrackPanel : Grid
 {
     private static AppModel M => AppModel.Shared;
     public ulong Id { get; }
@@ -844,7 +844,7 @@ public sealed partial class TrackPanel : UserControl
         _frame.BorderBrush = new SolidColorBrush(Theme.Separator);
         _frame.BorderThickness = new Thickness(0, 0, 1, 3);
         _frame.Child = _root;
-        Content = _frame;
+        Children.Add(_frame);
 
         var close = SmallIconButton("", "Close track");
         close.Click += (_, _) => M.Run("remove_tracks", new { id = Id });
