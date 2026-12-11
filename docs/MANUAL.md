@@ -430,16 +430,34 @@ The title bar shows **Edited** when there are unsaved changes, and Sonance asks 
 
 ### Exporting audio
 
-**File ▸ Export Audio…** (<kbd>⇧⌘E</kbd>) mixes the whole project (using each track's gain, pan, mute and solo) into a WAV file. **Export Selected Audio…** exports only the selection.
+**File ▸ Export Audio…** (<kbd>⇧⌘E</kbd>) opens the Export Audio dialog. It mixes the project, using each track's gain, pan, mute and solo, into one file. **Export Selected Audio…** and **Export Multiple…** open the same dialog with a different export range already chosen.
 
-Choose the **Encoding** in the save dialog: 16-bit PCM (CD quality, most compatible), 24-bit PCM, or 32-bit float (no loss at all). The output is stereo if any track is stereo or panned, otherwise mono.
+- **File Name** and **Folder**: where the file goes. Click **Browse…** to choose another folder. The extension is added for you. Sonance asks before replacing a file that already exists.
+- **Format**:
+
+  | Format | Good for | Options |
+  |---|---|---|
+  | **WAV (Microsoft)** | Editing, mastering, anything that wants uncompressed audio | Encoding: 16-bit PCM (CD quality, most compatible), 24-bit PCM, 32-bit float (no loss at all), unsigned 8-bit |
+  | **AIFF (Apple)** | The same, for apps that prefer AIFF | 16-bit or 24-bit PCM |
+  | **FLAC Files** | Lossless archiving at about half the size of WAV | 16-bit or 24-bit |
+  | **MP3 Files** | Sharing, uploading, players and phones | Quality: *Insane* (320 kbps constant), *Extreme* (V0, 220–260 kbps), *Standard* (V2, 170–210 kbps), *Medium* (V4, 145–185 kbps), any variable quality 0–9, or a constant bit rate from 32 to 320 kbps |
+  | **Ogg Vorbis Files** | Games and open-source players | Quality 0–10 (5 is about 160 kbps) |
+
+- **Channels**: **Mono** mixes left and right together; **Stereo** keeps them apart, so a mono project is copied to both sides.
+- **Sample Rate**: keep the project rate, or convert to another, such as 44,100 Hz for CD and most streaming, or 48,000 Hz for video.
+- **Export Range**:
+  - **Entire Project** exports everything from the start of the timeline to the end of the last clip. Tick **Trim blank space before first clip** to start at the first clip instead of at 0:00.
+  - **Multiple Files** writes one file per label (see below). It's only available when the project has labels.
+  - **Current Selection** exports the selected tracks over the selected time. It's only available when audio is selected.
+
+The dialog remembers your choices for next time. MP3 files carry a LAME tag that records their exact length, so players that support gapless playback don't add silence at the start or end.
 
 ### Export Multiple
 
-**File ▸ Export Multiple…** (<kbd>⇧⌘L</kbd>) splits the project into one WAV file per label. Use it to split a long recording into songs, chapters or takes.
+**File ▸ Export Multiple…** (<kbd>⇧⌘L</kbd>) opens Export Audio with **Multiple Files** chosen. It splits the project into one file per label, in the format you choose. Use it to split a long recording into songs, chapters or takes.
 
 1. Add a label for each part you want, and type its name as the label text. Use region labels to choose exact start and end points. A point label runs to the next label, or the last one to the end of the project.
-2. Choose **File ▸ Export Multiple…**, pick a folder and an encoding, and click **Export**.
+2. Choose **File ▸ Export Multiple…**, pick a folder, format and options, and click **Export**.
 
 Each file is named after its label's text. Characters that are not allowed in file names are replaced, labels with no text are named `untitled-01` and so on, and duplicate names get `-2`, `-3` added. Export Multiple uses the first label track that has labels.
 

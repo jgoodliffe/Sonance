@@ -51,7 +51,6 @@ public sealed partial class AppModel
 
     // Document
     public string? FilePath { get; set; }
-    public int ExportBits { get; set; } = 16;
     public (EffectSpec Spec, Dictionary<string, double> Values)? LastEffect { get; private set; }
     public LabelRef? EditingLabel { get; set; }
     public LabelRef? ActiveLabel { get; set; }

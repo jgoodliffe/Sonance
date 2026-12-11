@@ -111,32 +111,6 @@ extension AppModel {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
-    /// File ▸ Export Multiple: one WAV per label into a folder.
-    func exportMultiple() {
-        guard state.tracks.contains(where: { $0.isLabel && !$0.labels.isEmpty }) else {
-            alert = AlertInfo(title: "Export Multiple",
-                              message: "Export Multiple writes one file per label. Add labels first (Edit ▸ Labels ▸ Add Label at Selection, ⌘B).")
-            return
-        }
-        let p = NSOpenPanel()
-        p.canChooseDirectories = true
-        p.canChooseFiles = false
-        p.canCreateDirectories = true
-        p.prompt = "Export"
-        p.message = "Choose a folder. Each label becomes a WAV file named after the label’s text."
-        let host = NSHostingView(rootView: ExportOptions().environment(self))
-        host.frame = NSRect(x: 0, y: 0, width: 360, height: 44)
-        p.accessoryView = host
-        p.isAccessoryViewDisclosed = true
-        guard p.runModal() == .OK, let url = p.url else { return }
-        do {
-            let files = try engine.commandObject("export_multiple", ["dir": url.path, "bits": exportBits])["files"] as? [String] ?? []
-            alert = AlertInfo(title: "Export Multiple", message: "Exported \(files.count) file\(files.count == 1 ? "" : "s") to “\(url.lastPathComponent)”.")
-        } catch {
-            alert = AlertInfo(title: "Export Multiple", message: error.localizedDescription)
-        }
-    }
-
     // MARK: Clips
 
     /// Live clip move while dragging (no undo entry); `commit` on mouse-up.

@@ -91,6 +91,7 @@ struct MainView: View {
             case .spectrum: SpectrumView()
             case .history: HistoryView()
             case .rename(let id, let name): RenameView(id: id, name: name)
+            case .export(let range): ExportDialog(range: range)
             }
         }
     }

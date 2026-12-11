@@ -100,6 +100,7 @@ enum SheetKind: Identifiable {
     case spectrum
     case history
     case rename(UInt64, String)
+    case export(ExportRange)
 
     var id: String {
         switch self {
@@ -107,6 +108,7 @@ enum SheetKind: Identifiable {
         case .spectrum: "spectrum"
         case .history: "history"
         case .rename(let id, _): "rename-\(id)"
+        case .export: "export"
         }
     }
 }
@@ -145,10 +147,7 @@ final class AppModel {
     var alert: AlertInfo?
     var sheet: SheetKind?
     var fileURL: URL?
-    var exportBits = 16
-    /// Mask the exported audio with imperceptible tweaks (pitch/detune/gain)
-    /// so AI copyright detectors see a varied fingerprint.
-    var exportMask = true
+    var exportFormats: [ExportFormat] = []
     var spectrumSize = 4096
     var lastEffect: (EffectSpec, [String: Double])?
     /// The label whose text is being edited inline, if any.
@@ -562,22 +561,6 @@ final class AppModel {
             return true
         }
         return false
-    }
-
-    func export(selectionOnly: Bool) {
-        if selectionOnly && !(state.hasSelection && state.anyTrackSelected) {
-            alert = AlertInfo(title: "Export Selected Audio", message: "Select some audio to export first.")
-            return
-        }
-        let p = NSSavePanel()
-        p.allowedContentTypes = [.wav]
-        p.title = selectionOnly ? "Export Selected Audio" : "Export Audio"
-        p.nameFieldStringValue = (fileURL?.deletingPathExtension().lastPathComponent ?? state.tracks.first?.name ?? "untitled") + ".wav"
-        let host = NSHostingView(rootView: ExportOptions().environment(self))
-        host.frame = NSRect(x: 0, y: 0, width: 360, height: 72)
-        p.accessoryView = host
-        guard p.runModal() == .OK, let url = p.url else { return }
-        run("export", ["path": url.path, "bits": exportBits, "selection": selectionOnly, "mask": exportMask])
     }
 
     var windowTitle: String {

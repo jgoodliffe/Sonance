@@ -102,30 +102,58 @@ public sealed partial class AppModel
         return true;
     }
 
-    public async Task ExportAsync(bool selectionOnly)
+    List<ExportFormat>? _exportFormats;
+
+    /// <summary>File ▸ Export Audio / Export Selected Audio / Export Multiple: one dialog, like Audacity's.</summary>
+    public async Task ExportAsync(ExportRange range)
     {
-        if (selectionOnly && !(State.HasSelection && State.AnyTrackSelected))
-        {
-            Alert("Export Selected Audio", "Select some audio to export first.");
-            return;
-        }
         if (State.Tracks.All(t => t.IsLabel))
         {
             Alert("Export Audio", "There is no audio to export.");
             return;
         }
-        var bits = await Dialogs.ExportOptionsAsync(selectionOnly ? "Export Selected Audio" : "Export Audio", null);
-        if (bits is null) return;
-        ExportBits = bits.Value;
-        var p = Init(new FileSavePicker
+        _exportFormats ??= SafeQuery<List<ExportFormat>>("export_formats") ?? [];
+        var name = FilePath is not null ? Path.GetFileNameWithoutExtension(FilePath)
+            : State.Tracks.FirstOrDefault(t => !t.IsLabel)?.Name ?? "Untitled";
+        var req = await Dialogs.ExportAsync(range, _exportFormats, name, HasLabels,
+            State.HasSelection && State.AnyTrackSelected, State.Rate, PickFolderAsync);
+        if (req is null) return;
+        var s = req.Settings;
+        var fmt = _exportFormats.FirstOrDefault(f => f.Id == s.Format);
+        if (fmt is null) return;
+        var args = new JsonObject { ["format"] = fmt.Id, ["channels"] = s.Stereo ? 2 : 1 };
+        if (s.Rate > 0) args["rate"] = s.Rate;
+        foreach (var o in fmt.Options) args[o.Key] = s.Values.TryGetValue($"{fmt.Id}.{o.Key}", out var v) ? v : o.Default;
+        try
         {
-            SuggestedFileName = FilePath is not null ? Path.GetFileNameWithoutExtension(FilePath) : State.Tracks.FirstOrDefault()?.Name ?? "untitled",
-            SuggestedStartLocation = PickerLocationId.MusicLibrary,
-        });
-        p.FileTypeChoices.Add("WAV audio", [".wav"]);
-        var f = await p.PickSaveFileAsync();
-        if (f is null) return;
-        Run("export", new { path = f.Path, bits = ExportBits, selection = selectionOnly });
+            if (req.Range == ExportRange.Multiple)
+            {
+                args["dir"] = req.Folder;
+                var files = Engine.Command("export_multiple", args)?["files"]?.AsArray();
+                int n = files?.Count ?? 0;
+                Alert("Export Multiple", $"Exported {n} file{(n == 1 ? "" : "s")} to “{Path.GetFileName(req.Folder)}”.");
+                return;
+            }
+            var stem = string.Concat(req.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '-' : c));
+            if (stem.EndsWith("." + fmt.Ext, StringComparison.OrdinalIgnoreCase)) stem = stem[..^(fmt.Ext.Length + 1)];
+            if (stem.Length == 0) stem = "Untitled";
+            var path = Path.Combine(req.Folder, $"{stem}.{fmt.Ext}");
+            if (File.Exists(path) && !await Dialogs.ConfirmReplaceAsync(path)) return;
+            args["path"] = path;
+            args["range"] = req.Range == ExportRange.Selection ? "selection" : "project";
+            args["trim"] = req.Range == ExportRange.Project && s.Trim;
+            Engine.Command("export", args);
+        }
+        catch (EngineException e) { Alert("Export Audio", e.Message); }
+        finally { Refresh(); }
+    }
+
+    async Task<string?> PickFolderAsync(string current)
+    {
+        var p = Init(new FolderPicker { SuggestedStartLocation = PickerLocationId.MusicLibrary });
+        p.FileTypeFilter.Add("*");
+        var dir = await p.PickSingleFolderAsync();
+        return dir?.Path;
     }
 
     // MARK: Labels
@@ -231,31 +259,6 @@ public sealed partial class AppModel
         var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
         data.SetText(text.Replace("\n", "\r\n"));
         Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
-    }
-
-    /// <summary>File ▸ Export Multiple: one WAV per label into a folder.</summary>
-    public async Task ExportMultipleAsync()
-    {
-        if (!HasLabels)
-        {
-            Alert("Export Multiple", "Export Multiple writes one file per label. Add labels first (Edit ▸ Labels ▸ Add Label at Selection, Ctrl+B).");
-            return;
-        }
-        var bits = await Dialogs.ExportOptionsAsync("Export Multiple",
-            "Next, choose a folder. Each label becomes a WAV file named after the label's text.");
-        if (bits is null) return;
-        ExportBits = bits.Value;
-        var p = Init(new FolderPicker { SuggestedStartLocation = PickerLocationId.MusicLibrary });
-        p.FileTypeFilter.Add("*");
-        var dir = await p.PickSingleFolderAsync();
-        if (dir is null) return;
-        try
-        {
-            var files = Engine.Command("export_multiple", new { dir = dir.Path, bits = ExportBits })?["files"]?.AsArray();
-            int n = files?.Count ?? 0;
-            Alert("Export Multiple", $"Exported {n} file{(n == 1 ? "" : "s")} to “{dir.Name}”.");
-        }
-        catch (EngineException e) { Alert("Export Multiple", e.Message); }
     }
 
     // MARK: Clips

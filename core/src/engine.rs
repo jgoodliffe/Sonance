@@ -421,6 +421,7 @@ impl Engine {
         match name {
             "state" => Ok(self.state()),
             "catalog" => Ok(serde_json::to_value(effects::catalog()).unwrap()),
+            "export_formats" => Ok(crate::export::formats()),
             "history" => Ok(json!({
                 "index": self.idx,
                 "entries": self.history.iter().map(|(_, d)| d).collect::<Vec<_>>(),
@@ -550,31 +551,59 @@ impl Engine {
         Ok(json!({ "id": id }))
     }
 
+    /// Mixes `src` from `a0` for `n` samples into the channel count and rate
+    /// an export asked for (`channels`: 1, 2, or 0/absent for "as the
+    /// project is"; `rate`: Hz, or 0/absent for the project rate).
+    fn render_for_export(&self, src: &Project, a0: i64, n: usize, a: &Value) -> (u32, Vec<Vec<f32>>) {
+        let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+        mix(src, a0, n, &mut l, &mut r);
+        let stereo = src.tracks.iter().any(|t| t.nchannels == 2 || t.pan != 0.0);
+        let mut chans = match a.get("channels").and_then(|v| v.as_u64()).unwrap_or(0) {
+            1 => vec![if stereo { l.iter().zip(&r).map(|(x, y)| 0.5 * (x + y)).collect() } else { l }],
+            2 => vec![l, r],
+            _ if stereo => vec![l, r],
+            _ => vec![l],
+        };
+        let from = self.project.rate;
+        let to = a.get("rate").and_then(|v| v.as_u64()).filter(|r| *r > 0).map(|r| r.clamp(1000, 384_000) as u32).unwrap_or(from);
+        if to != from {
+            chans = chans.iter().map(|c| dsp::resample_rate(c, from, to)).collect();
+        }
+        (to, chans)
+    }
+
+    /// Exports the mix. `range`: "project" (default) or "selection" (selected
+    /// tracks over the selected time; the older `selection: true` means the
+    /// same). `trim`: for the whole project, start at the first clip instead
+    /// of at zero. Format options as in `export::Options::from_json`.
     fn export(&mut self, a: &Value) -> R {
         let path = s(a, "path")?;
-        let bits = a.get("bits").and_then(|v| v.as_u64()).unwrap_or(16) as u16;
-        let sel_only = b(a, "selection").unwrap_or(false);
+        let opts = crate::export::Options::from_json(a, Some(Path::new(&path)))?;
+        let sel_only = match a.get("range").and_then(|v| v.as_str()) {
+            Some("selection") => true,
+            Some(_) => false,
+            None => b(a, "selection").unwrap_or(false),
+        };
         let p = &self.project;
         let mut src = p.clone();
-        let (a0, b0) = if sel_only {
-            src.tracks.retain(|t| t.selected);
-            p.sel_samples()
-        } else {
-            (0, p.audio_end())
-        };
-        if b0 <= a0 || src.tracks.is_empty() {
-            return Err("There is no audio to export.".into());
+        src.tracks.retain(|t| !t.is_label() && (!sel_only || t.selected));
+        let (mut a0, b0) = if sel_only { p.sel_samples() } else { (0, p.audio_end()) };
+        if !sel_only && b(a, "trim").unwrap_or(false) {
+            a0 = src.tracks.iter().filter(|t| !t.clips.is_empty()).map(|t| t.start()).min().unwrap_or(0).max(0);
         }
-        let n = (b0 - a0) as usize;
-        let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
-        mix(&src, a0, n, &mut l, &mut r);
-        let stereo = src.tracks.iter().any(|t| t.nchannels == 2 || t.pan != 0.0);
-        let mut chans = if stereo { vec![l, r] } else { vec![l] };
-        if b(a, "mask").unwrap_or(false) {
+        if b0 <= a0 || src.tracks.is_empty() {
+            return Err(if sel_only {
+                "There is no audio to export. Select part of a track first, or export the entire project.".into()
+            } else {
+                "There is no audio to export.".into()
+            });
+        }
+        let (rate, mut chans) = self.render_for_export(&src, a0, (b0 - a0) as usize, a);
+        if opts.format == crate::export::Format::Wav && b(a, "mask").unwrap_or(false) {
             io::mask_audio(&mut chans, p.rate, 3.0, 1.5, 0.4);
         }
-        io::export_wav(Path::new(&path), p.rate, &chans, bits)?;
-        Ok(Value::Null)
+        crate::export::write(Path::new(&path), rate, &chans, &opts)?;
+        Ok(json!({"path": path, "rate": rate, "channels": chans.len(), "seconds": chans[0].len() as f64 / rate as f64}))
     }
 
     fn copy_sel(&mut self) -> bool {
@@ -930,12 +959,11 @@ impl Engine {
     /// run to the next label or the end), named after the label text.
     fn export_multiple(&mut self, a: &Value) -> R {
         let dir = std::path::PathBuf::from(s(a, "dir")?);
-        let bits = a.get("bits").and_then(|v| v.as_u64()).unwrap_or(16) as u16;
+        let opts = crate::export::Options::from_json(a, None)?;
         let p = &self.project;
         let lt = p.tracks.iter().find(|t| t.is_label() && !t.labels.is_empty()).ok_or("Add some labels first: each label becomes one exported file.")?;
         let mut src = p.clone();
         src.tracks.retain(|t| !t.is_label());
-        let stereo = src.tracks.iter().any(|t| t.nchannels == 2 || t.pan != 0.0);
         let end = p.audio_end();
         let mut used = std::collections::HashSet::new();
         let mut written = vec![];
@@ -956,12 +984,9 @@ impl Engine {
                 name = format!("{base}-{k}");
                 k += 1;
             }
-            let n = (s1 - s0) as usize;
-            let (mut lb, mut rb) = (vec![0.0; n], vec![0.0; n]);
-            mix(&src, s0, n, &mut lb, &mut rb);
-            let chans = if stereo { vec![lb, rb] } else { vec![lb] };
-            let path = dir.join(format!("{name}.wav"));
-            io::export_wav(&path, p.rate, &chans, bits)?;
+            let (rate, chans) = self.render_for_export(&src, s0, (s1 - s0) as usize, a);
+            let path = dir.join(format!("{name}.{}", opts.format.ext()));
+            crate::export::write(&path, rate, &chans, &opts)?;
             written.push(path.to_string_lossy().to_string());
         }
         Ok(json!({ "files": written }))
@@ -1318,6 +1343,33 @@ mod tests {
         assert!(text.starts_with("Demo\nKey: C major"), "{text}");
         assert!(text.contains("| C      | %      | G      |"), "{text}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn export_range_trim_channels_rate_and_formats() {
+        let mut e = Engine::new();
+        e.command("add_track", &json!({"channels": 1})).unwrap();
+        e.command("set_selection", &json!({"t0": 1.0, "t1": 3.0})).unwrap();
+        e.command("effect", &json!({"id": "tone", "args": {"freq": 440.0}})).unwrap();
+        let dir = std::env::temp_dir().join(format!("sonance-exp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = |n: &str| dir.join(n).to_str().unwrap().to_string();
+        let secs = |v: &Value| v["seconds"].as_f64().unwrap();
+
+        let r = e.command("export", &json!({"path": p("a.wav")})).unwrap();
+        assert!((secs(&r) - 3.0).abs() < 1e-3 && r["channels"] == 1, "{r}");
+        let r = e.command("export", &json!({"path": p("b.flac"), "trim": true, "channels": 2, "rate": 22050})).unwrap();
+        assert!((secs(&r) - 2.0).abs() < 1e-3 && r["channels"] == 2 && r["rate"] == 22050, "{r}");
+        let d = io::import_audio(Path::new(&p("b.flac"))).unwrap();
+        assert_eq!((d.rate, d.channels.len()), (22050, 2));
+        e.command("set_selection", &json!({"t0": 1.5, "t1": 2.0})).unwrap();
+        let r = e.command("export", &json!({"path": p("c.mp3"), "range": "selection", "mp3": "v4"})).unwrap();
+        assert!((secs(&r) - 0.5).abs() < 1e-3, "{r}");
+        assert!(io::import_audio(Path::new(&p("c.mp3"))).is_ok());
+        assert!(e.command("export", &json!({"path": p("d.ogg"), "format": "aiff", "bits": 32})).is_err());
+        let f = e.query("export_formats", &json!({})).unwrap();
+        assert_eq!(f[3]["id"], "mp3");
         std::fs::remove_dir_all(&dir).ok();
     }
 }

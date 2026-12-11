@@ -93,7 +93,7 @@ pub fn import_audio(path: &Path) -> Result<Decoded, String> {
     Ok(Decoded { rate, channels: chans })
 }
 
-/// Write interleaved WAV. `bits`: 16, 24 or 32 (float).
+/// Write interleaved WAV. `bits`: 8 (unsigned), 16, 24 or 32 (float).
 pub fn export_wav(path: &Path, rate: u32, chans: &[Vec<f32>], bits: u16) -> Result<(), String> {
     let spec = hound::WavSpec {
         channels: chans.len() as u16,
@@ -109,6 +109,7 @@ pub fn export_wav(path: &Path, rate: u32, chans: &[Vec<f32>], bits: u16) -> Resu
             match bits {
                 32 => w.write_sample(c[i]),
                 24 => w.write_sample((v * 8_388_607.0).round() as i32),
+                8 => w.write_sample((v * 127.0).round() as i8),
                 _ => w.write_sample((v * 32767.0).round() as i16),
             }
             .map_err(|e| e.to_string())?;

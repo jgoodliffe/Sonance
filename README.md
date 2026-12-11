@@ -36,7 +36,7 @@ All audio work happens in **sonance-core**, a Rust library with a small C API. T
 
 ## Features
 
-- **Files:** import WAV, AIFF, FLAC, MP3, Ogg Vorbis and AAC/ALAC (.m4a). Export WAV at 16-bit, 24-bit or 32-bit float, for the whole project or the selection. Native `.sonance` projects. Drag and drop to import.
+- **Files:** import WAV, AIFF, FLAC, MP3, Ogg Vorbis and AAC/ALAC (.m4a). Export WAV, AIFF, FLAC, MP3 and Ogg Vorbis, with channels, sample rate and quality options, for the whole project, the selection or one file per label. Native `.sonance` projects. Drag and drop to import.
 - **Editing:** cut, copy, paste, delete, duplicate, split cut, split delete, silence, trim, split, split new and join. Unlimited undo with an Undo History window.
 - **Clips:** drag clips by their header to move them in time or onto another track.
 - **Labels:** label tracks with point and region labels, inline text editing, drag to move or resize, previous/next label navigation, label text file import/export, and **Export Multiple** (one file per label).

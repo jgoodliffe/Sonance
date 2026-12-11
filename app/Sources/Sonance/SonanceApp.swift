@@ -69,9 +69,9 @@ struct AppCommands: Commands {
             Button("Save Project As…") { model.saveAs() }.keyboardShortcut("s", modifiers: [.command, .shift])
             Group {
             Divider()
-            Button("Export Audio…") { model.export(selectionOnly: false) }.keyboardShortcut("e", modifiers: [.command, .shift])
-            Button("Export Selected Audio…") { model.export(selectionOnly: true) }
-            Button("Export Multiple…") { model.exportMultiple() }.keyboardShortcut("l", modifiers: [.command, .shift])
+            Button("Export Audio…") { model.showExport(.project) }.keyboardShortcut("e", modifiers: [.command, .shift])
+            Button("Export Selected Audio…") { model.showExport(.selection) }
+            Button("Export Multiple…") { model.showExport(.multiple) }.keyboardShortcut("l", modifiers: [.command, .shift])
             Button("Export Labels…") { model.exportLabelsDialog() }
             Button("Export Chord Sheet…") { model.exportChordSheetDialog() }
             Button("Copy Chord Sheet") { model.copyChordSheet() }

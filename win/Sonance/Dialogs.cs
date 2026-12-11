@@ -70,29 +70,124 @@ public static class Dialogs
         };
     }
 
-    /// <summary>Asks for the WAV encoding. Returns bits (16, 24, 32) or null if cancelled.</summary>
-    public static async Task<int?> ExportOptionsAsync(string title, string? note)
+    public sealed record ExportRequest(ExportSettings Settings, ExportRange Range, string Name, string Folder);
+
+    static readonly int[] ExportRates = [8000, 11025, 16000, 22050, 32000, 44100, 48000, 88200, 96000, 176400, 192000];
+
+    /// <summary>The Export Audio dialog: name and folder, format and its options,
+    /// channels, sample rate and export range (like Audacity's). Null if cancelled.</summary>
+    public static async Task<ExportRequest?> ExportAsync(ExportRange range, List<ExportFormat> formats, string name,
+        bool hasLabels, bool hasSelection, int projectRate, Func<string, Task<string?>> pickFolder)
     {
-        int[] bits = [16, 24, 32];
-        var combo = new ComboBox
+        var s = ExportSettings.Load();
+        if (!formats.Any(f => f.Id == s.Format)) s.Format = "wav";
+        if (range == ExportRange.Multiple && !hasLabels) range = ExportRange.Project;
+        if (range == ExportRange.Selection && !hasSelection) range = ExportRange.Project;
+        var folder = s.Folder is { } sf && Directory.Exists(sf) ? sf : Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+
+        var root = new StackPanel { Spacing = 12, MinWidth = 460 };
+        var nameBox = new TextBox { Header = "File name", Text = name };
+        root.Children.Add(nameBox);
+
+        var folderText = new TextBlock { Text = folder, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.8 };
+        var browse = new Button { Content = "Browse…" };
+        browse.Click += async (_, _) => { if (await pickFolder(folder) is { } f) { folder = f; folderText.Text = f; } };
+        var folderRow = new Grid { ColumnSpacing = 8 };
+        folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        folderRow.Children.Add(folderText);
+        Grid.SetColumn(browse, 1);
+        folderRow.Children.Add(browse);
+        root.Children.Add(new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "Folder" }, folderRow } });
+
+        var formatBox = new ComboBox { Header = "Format", ItemsSource = formats, MinWidth = 300,
+            SelectedIndex = Math.Max(0, formats.FindIndex(f => f.Id == s.Format)) };
+        root.Children.Add(formatBox);
+
+        // Audio options
+        var audio = new StackPanel { Spacing = 10 };
+        var mono = new RadioButton { Content = "Mono", GroupName = "ch", IsChecked = !s.Stereo, MinWidth = 90 };
+        var stereo = new RadioButton { Content = "Stereo", GroupName = "ch", IsChecked = s.Stereo, MinWidth = 90 };
+        audio.Children.Add(new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "Channels" },
+            new StackPanel { Orientation = Orientation.Horizontal, Children = { mono, stereo } } } });
+        var rateItems = new List<string> { $"Project rate ({projectRate} Hz)" };
+        rateItems.AddRange(ExportRates.Select(r => $"{r} Hz"));
+        var rateBox = new ComboBox { Header = "Sample rate", ItemsSource = rateItems, MinWidth = 220,
+            SelectedIndex = s.Rate == 0 ? 0 : Math.Max(0, Array.IndexOf(ExportRates, s.Rate) + 1) };
+        audio.Children.Add(rateBox);
+        var optionPanel = new StackPanel { Spacing = 10 };
+        audio.Children.Add(optionPanel);
+        var optionBoxes = new List<(ExportOption, ComboBox)>();
+        void BuildOptions()
         {
-            Header = "Encoding",
-            ItemsSource = new[] { "Signed 16-bit PCM", "Signed 24-bit PCM", "32-bit float" },
-            SelectedIndex = Math.Max(0, Array.IndexOf(bits, Model.ExportBits)),
-            MinWidth = 260,
-        };
-        var panel = new StackPanel { Spacing = 12 };
-        panel.Children.Add(combo);
-        if (note is not null) panel.Children.Add(new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap, Opacity = 0.75 });
-        var r = await ShowAsync(new ContentDialog
+            optionPanel.Children.Clear();
+            optionBoxes.Clear();
+            if (formatBox.SelectedItem is not ExportFormat f) return;
+            foreach (var o in f.Options)
+            {
+                var v = s.Values.TryGetValue($"{f.Id}.{o.Key}", out var sv) ? sv : o.Default;
+                var box = new ComboBox { Header = o.Label, ItemsSource = o.Choices, MinWidth = 260,
+                    SelectedIndex = Math.Max(0, o.Choices.FindIndex(c => c.Value == v)) };
+                box.SelectionChanged += (_, _) => { if (box.SelectedItem is ExportChoice c) s.Values[$"{f.Id}.{o.Key}"] = c.Value; };
+                optionBoxes.Add((o, box));
+                optionPanel.Children.Add(box);
+            }
+        }
+        BuildOptions();
+        formatBox.SelectionChanged += (_, _) => BuildOptions();
+        root.Children.Add(new Expander { Header = "Audio options", IsExpanded = true, Content = audio,
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left });
+
+        // Export range
+        var rProject = new RadioButton { Content = "Entire project", GroupName = "range" };
+        var rMultiple = new RadioButton { Content = hasLabels ? "Multiple files (one per label)" : "Multiple files (needs labels)", GroupName = "range", IsEnabled = hasLabels };
+        var rSelection = new RadioButton { Content = hasSelection ? "Current selection" : "Current selection (select some audio first)", GroupName = "range", IsEnabled = hasSelection };
+        (range switch { ExportRange.Multiple => rMultiple, ExportRange.Selection => rSelection, _ => rProject }).IsChecked = true;
+        var trim = new CheckBox { Content = "Trim blank space before first clip", IsChecked = s.Trim };
+        void SyncRange()
         {
-            Title = title,
-            Content = panel,
-            PrimaryButtonText = "Continue…",
+            nameBox.Visibility = rMultiple.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
+            trim.IsEnabled = rProject.IsChecked == true;
+        }
+        foreach (var r in new[] { rProject, rMultiple, rSelection }) r.Checked += (_, _) => SyncRange();
+        SyncRange();
+        root.Children.Add(new StackPanel { Spacing = 2, Children = { new TextBlock { Text = "Export range", Margin = new Thickness(0, 4, 0, 2) },
+            rProject, rMultiple, rSelection, trim } });
+
+        var d = new ContentDialog
+        {
+            Title = "Export Audio",
+            Content = new ScrollViewer { Content = root, MaxHeight = 560 },
+            PrimaryButtonText = "Export",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
+        };
+        if (await ShowAsync(d, 560) != ContentDialogResult.Primary) return null;
+
+        s.Format = (formatBox.SelectedItem as ExportFormat)?.Id ?? "wav";
+        foreach (var (o, box) in optionBoxes)
+            if (box.SelectedItem is ExportChoice c) s.Values[$"{s.Format}.{o.Key}"] = c.Value;
+        s.Stereo = stereo.IsChecked == true;
+        s.Rate = rateBox.SelectedIndex <= 0 ? 0 : ExportRates[rateBox.SelectedIndex - 1];
+        s.Trim = trim.IsChecked == true;
+        s.Folder = folder;
+        s.Save();
+        var chosen = rMultiple.IsChecked == true ? ExportRange.Multiple : rSelection.IsChecked == true ? ExportRange.Selection : ExportRange.Project;
+        return new ExportRequest(s, chosen, nameBox.Text.Trim(), folder);
+    }
+
+    /// <summary>Asks whether to replace an existing file.</summary>
+    public static async Task<bool> ConfirmReplaceAsync(string file)
+    {
+        var r = await ShowAsync(new ContentDialog
+        {
+            Title = $"“{Path.GetFileName(file)}” already exists.",
+            Content = "Do you want to replace it?",
+            PrimaryButtonText = "Replace",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
         });
-        return r == ContentDialogResult.Primary ? bits[Math.Max(0, combo.SelectedIndex)] : null;
+        return r == ContentDialogResult.Primary;
     }
 
     // MARK: Effect parameters (built from the engine's catalog)

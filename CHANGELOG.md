@@ -7,6 +7,7 @@
 - **Beat Finder** (Analyze menu): adds a *Beats* label track with a label on every beat.
 - `cargo run --release --example analyze -- song.wav` prints the same analysis from the command line.
 - **Chord sheet**: File ▸ Export Chord Sheet… and Copy Chord Sheet turn the chords track into a plain-text chart in 4/4 bars (`--sheet` in the example CLI).
+- **New Export Audio dialog**, like Audacity's (Mac and Windows): file name and folder, **Format** (WAV, AIFF, FLAC, MP3, Ogg Vorbis) with each format's quality options, **Channels**, **Sample Rate**, and **Export Range** (entire project, multiple files by label, or the selection) with *Trim blank space before first clip*. It remembers your choices. Export Selected Audio and Export Multiple open the same dialog.
 - **Software updates on the Mac** with Sparkle: Sonance ▸ Check for Updates…, with optional daily checks. Releases publish a signed `appcast.xml`.
 
 ### Fixed

@@ -256,21 +256,3 @@ struct TimeField: View {
             }
     }
 }
-
-struct ExportOptions: View {
-    @Environment(AppModel.self) private var model
-    var body: some View {
-        HStack {
-            Text("Encoding:")
-            Picker("", selection: Binding(get: { model.exportBits }, set: { model.exportBits = $0 })) {
-                Text("Signed 16-bit PCM").tag(16)
-                Text("Signed 24-bit PCM").tag(24)
-                Text("32-bit float").tag(32)
-            }
-            .labelsHidden()
-            .frame(width: 200)
-            Toggle("Mask (AI-detector fingerprint)", isOn: Binding(get: { model.exportMask }, set: { model.exportMask = $0 }))
-        }
-        .padding(8)
-    }
-}

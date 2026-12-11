@@ -121,3 +121,62 @@ public static class Fmt
         return total;
     }
 }
+
+// MARK: Export (from the engine's export_formats query)
+
+public sealed class ExportChoice
+{
+    public string Value { get; set; } = "";
+    public string Label { get; set; } = "";
+    public override string ToString() => Label;
+}
+
+public sealed class ExportOption
+{
+    public string Key { get; set; } = "";
+    public string Label { get; set; } = "";
+    public string Default { get; set; } = "";
+    public List<ExportChoice> Choices { get; set; } = [];
+}
+
+public sealed class ExportFormat
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Ext { get; set; } = "";
+    public List<ExportOption> Options { get; set; } = [];
+    public override string ToString() => Name;
+}
+
+public enum ExportRange { Project, Multiple, Selection }
+
+/// <summary>What the Export dialog remembers, in %LOCALAPPDATA%\Sonance\export.json.</summary>
+public sealed class ExportSettings
+{
+    public string Format { get; set; } = "wav";
+    /// <summary>Option values by "format.key", e.g. "mp3.mp3" = "cbr320".</summary>
+    public Dictionary<string, string> Values { get; set; } = [];
+    public bool Stereo { get; set; } = true;
+    /// <summary>0 = the project rate.</summary>
+    public int Rate { get; set; }
+    public bool Trim { get; set; }
+    public string? Folder { get; set; }
+
+    private static string FilePath => Path.Combine(App.DataDir, "export.json");
+
+    public static ExportSettings Load()
+    {
+        try { return System.Text.Json.JsonSerializer.Deserialize<ExportSettings>(File.ReadAllText(FilePath)) ?? new(); }
+        catch { return new(); }
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(App.DataDir);
+            File.WriteAllText(FilePath, System.Text.Json.JsonSerializer.Serialize(this));
+        }
+        catch { }
+    }
+}
