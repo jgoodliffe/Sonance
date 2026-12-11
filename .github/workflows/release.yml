@@ -73,7 +73,7 @@ jobs:
           if [ "${UNSIGNED:-0}" = 1 ]; then
             ./build.sh --universal
             v=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" app/Resources/Info.plist)
-            mkdir -p dist && hdiutil create -volname "Sonance $v" -srcfolder build/Sonance.app -format UDZO -ov "dist/Sonance-$v-mac-UNSIGNED.dmg"
+            tools/make_dmg.sh build/Sonance.app "dist/Sonance-$v-mac-UNSIGNED.dmg" "Sonance $v"
           else
             tools/release-mac.sh
           fi

@@ -61,6 +61,8 @@ tools/setup-signing-secrets.sh ~/Desktop/DeveloperID.p12
 Instead of an Apple ID you can use an App Store Connect API key: set `NOTARY_KEY_P8`
 (the .p8 file, base64), `NOTARY_KEY_ID` and `NOTARY_ISSUER`.
 
+The disk image opens on a styled window: the app on the left, Applications on the right and a waveform arrow between them. `tools/make_dmg.sh` builds it with [dmgbuild](https://dmgbuild.readthedocs.io), which writes the Finder layout directly, so it works on CI. The background comes from `tools/make_dmg_background.swift` (rendered at 1x and 2x), and the icon positions are in `tools/dmg_settings.py`.
+
 To build a signed and notarized DMG on your own Mac instead, run
 `tools/release-mac.sh` with `NOTARY_PROFILE` set to a
 [notarytool keychain profile](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow).

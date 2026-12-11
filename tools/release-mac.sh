@@ -21,12 +21,7 @@ SONANCE_SIGN_IDENTITY="$IDENTITY" ./build.sh --universal
 
 mkdir -p dist
 DMG="dist/Sonance-$VERSION-mac.dmg"
-STAGE=$(mktemp -d)
-cp -R build/Sonance.app "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
-rm -f "$DMG"
-hdiutil create -volname "Sonance $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
-rm -rf "$STAGE"
+tools/make_dmg.sh build/Sonance.app "$DMG" "Sonance $VERSION"
 codesign --force --timestamp --sign "$IDENTITY" "$DMG"
 
 notarize() {
