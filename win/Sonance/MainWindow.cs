@@ -71,7 +71,10 @@ public sealed partial class MainWindow : Window
         BuildLayout();
 
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Sonance.ico"));
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1280, 800));
+        // 1280×800, or less on small screens, centred in the work area.
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        int w = Math.Min(1280, area.Width), h = Math.Min(800, area.Height);
+        AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
         if (AppWindow.Presenter is OverlappedPresenter op)
         {
             op.PreferredMinimumWidth = 900;

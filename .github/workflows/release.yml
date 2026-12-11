@@ -34,8 +34,13 @@ jobs:
           P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
         run: |
           if [ -z "$P12" ]; then
-            echo "::error::MACOS_CERTIFICATE_P12 is not set. See docs/RELEASING.md."
-            exit 1
+            if [ "$PUBLISH" = "true" ]; then
+              echo "::error::MACOS_CERTIFICATE_P12 is not set. See docs/RELEASING.md."
+              exit 1
+            fi
+            echo "::warning::No signing certificate; making an unsigned test build."
+            echo "UNSIGNED=1" >> "$GITHUB_ENV"
+            exit 0
           fi
           KC="$RUNNER_TEMP/signing.keychain-db"
           KC_PW=$(openssl rand -hex 16)
@@ -65,7 +70,13 @@ jobs:
             export NOTARY_KEY_PATH="$RUNNER_TEMP/notary.p8"
             echo "$NOTARY_KEY_P8" | base64 --decode > "$NOTARY_KEY_PATH"
           fi
-          tools/release-mac.sh
+          if [ "${UNSIGNED:-0}" = 1 ]; then
+            ./build.sh --universal
+            v=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" app/Resources/Info.plist)
+            mkdir -p dist && hdiutil create -volname "Sonance $v" -srcfolder build/Sonance.app -format UDZO -ov "dist/Sonance-$v-mac-UNSIGNED.dmg"
+          else
+            tools/release-mac.sh
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: release-mac
