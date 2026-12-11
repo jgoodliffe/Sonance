@@ -2,9 +2,10 @@
 import PackageDescription
 import Foundation
 
-// The Rust core is built by ../build.sh into ../core/target/release.
+// The Rust core is built by ../build.sh into ../core/target/release
+// (or a universal copy whose folder build.sh passes in SONANCE_RUST_LIB).
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().path
-let rustLib = root + "/core/target/release"
+let rustLib = ProcessInfo.processInfo.environment["SONANCE_RUST_LIB"] ?? (root + "/core/target/release")
 
 let package = Package(
     name: "Sonance",

@@ -3,3 +3,8 @@ app/.build/
 build/
 samples/
 *.sonance-tmp
+dist/
+win/Sonance/bin/
+win/Sonance/obj/
+win/Sonance/native/
+*.user

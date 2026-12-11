@@ -1,16 +1,44 @@
 #!/usr/bin/env bash
-# Builds the Rust core, the SwiftUI app, and assembles build/Sonance.app.
+# Builds the Rust core and the SwiftUI app, and assembles build/Sonance.app.
+#
+#   ./build.sh               build for this Mac (ad-hoc signed, for local use)
+#   ./build.sh --universal   one app for Apple silicon and Intel
+#
+# Set SONANCE_SIGN_IDENTITY to a "Developer ID Application: …" identity to
+# sign for distribution (hardened runtime, secure timestamp). Releases then go
+# through tools/release-mac.sh, which also notarizes and makes the DMG.
 set -euo pipefail
 cd "$(dirname "$0")"
-CONFIG="${1:-release}"
+
+UNIVERSAL=0
+for arg in "$@"; do
+  case "$arg" in
+    --universal) UNIVERSAL=1 ;;
+    *) echo "unknown option: $arg" >&2; exit 2 ;;
+  esac
+done
+IDENTITY="${SONANCE_SIGN_IDENTITY:--}"
+export MACOSX_DEPLOYMENT_TARGET=14.0
 
 echo "==> Rust core"
-(cd core && cargo build --release)
 cp core/include/sonance.h app/Sources/CSonance/sonance.h
+SWIFT_ARCHS=()
+if [ "$UNIVERSAL" = 1 ]; then
+  rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null
+  (cd core && cargo build --release --target aarch64-apple-darwin && cargo build --release --target x86_64-apple-darwin)
+  mkdir -p core/target/universal
+  lipo -create core/target/aarch64-apple-darwin/release/libsonance_core.a \
+               core/target/x86_64-apple-darwin/release/libsonance_core.a \
+       -output core/target/universal/libsonance_core.a
+  export SONANCE_RUST_LIB="$PWD/core/target/universal"
+  SWIFT_ARCHS=(--arch arm64 --arch x86_64)
+else
+  (cd core && cargo build --release)
+fi
 
 echo "==> SwiftUI app"
-(cd app && swift build -c "$CONFIG")
-BIN="$(cd app && swift build -c "$CONFIG" --show-bin-path)/Sonance"
+(cd app && swift build -c release ${SWIFT_ARCHS[@]+"${SWIFT_ARCHS[@]}"})
+BIN="$(cd app && swift build -c release ${SWIFT_ARCHS[@]+"${SWIFT_ARCHS[@]}"} --show-bin-path)/Sonance"
 
 echo "==> Bundle"
 APP=build/Sonance.app
@@ -20,5 +48,13 @@ cp "$BIN" "$APP/Contents/MacOS/Sonance"
 cp app/Resources/Info.plist "$APP/Contents/Info.plist"
 cp app/Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp docs/MANUAL.md "$APP/Contents/Resources/MANUAL.md"
-codesign --force --sign - "$APP" >/dev/null 2>&1 || true
-echo "Built $APP"
+
+if [ "$IDENTITY" = "-" ]; then
+  codesign --force --sign - --entitlements app/Resources/Sonance.entitlements "$APP" >/dev/null 2>&1 || true
+else
+  echo "==> Signing as $IDENTITY"
+  codesign --force --options runtime --timestamp \
+    --entitlements app/Resources/Sonance.entitlements --sign "$IDENTITY" "$APP"
+  codesign --verify --strict --verbose=2 "$APP"
+fi
+echo "Built $APP ($(lipo -archs "$APP/Contents/MacOS/Sonance"))"

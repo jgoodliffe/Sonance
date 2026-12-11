@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+    tags-ignore: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Engine tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux audio headers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: cargo test
+        working-directory: core
+        run: cargo test --release
+
+  mac:
+    name: macOS app (universal)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - run: ./build.sh --universal
+      - run: ditto -c -k --keepParent build/Sonance.app Sonance-mac-unsigned.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sonance-mac-unsigned
+          path: Sonance-mac-unsigned.zip
+          retention-days: 14
+
+  windows:
+    name: Windows app (${{ matrix.arch }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          key: ${{ matrix.arch }}
+      - name: Build
+        shell: pwsh
+        run: ./win/build.ps1 -Arch ${{ matrix.arch }}
+      - name: Smoke test (engine DLL loads, app starts)
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $p = Start-Process dist/win-x64/Sonance/Sonance.exe -PassThru
+          Start-Sleep -Seconds 12
+          if ($p.HasExited) { throw "Sonance exited early with code $($p.ExitCode)" }
+          Stop-Process -Id $p.Id
+          Write-Host "Sonance.exe stayed up for 12 s"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sonance-win-${{ matrix.arch }}-unsigned
+          path: dist/win-${{ matrix.arch }}/Sonance
+          retention-days: 14

@@ -1,0 +1,213 @@
+name: Release
+
+# Push a tag like v0.3.0 to build, sign and publish a release.
+# Signing uses repository secrets; see docs/RELEASING.md.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release (must exist), e.g. v0.3.0. Leave empty for a test build without a release.'
+        required: false
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  PUBLISH: ${{ github.event_name == 'push' || github.event.inputs.tag != '' }}
+
+jobs:
+  mac:
+    name: macOS (signed + notarized)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - name: Import Developer ID certificate
+        env:
+          P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$P12" ]; then
+            echo "::error::MACOS_CERTIFICATE_P12 is not set. See docs/RELEASING.md."
+            exit 1
+          fi
+          KC="$RUNNER_TEMP/signing.keychain-db"
+          KC_PW=$(openssl rand -hex 16)
+          security create-keychain -p "$KC_PW" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PW" "$KC"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PW" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          security find-identity -v -p codesigning "$KC"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Build, sign, notarize
+        env:
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+          REQUIRE_NOTARIZATION: ${{ env.PUBLISH == 'true' && '1' || '0' }}
+        run: |
+          if [ -n "$NOTARY_KEY_P8" ]; then
+            export NOTARY_KEY_PATH="$RUNNER_TEMP/notary.p8"
+            echo "$NOTARY_KEY_P8" | base64 --decode > "$NOTARY_KEY_PATH"
+          fi
+          tools/release-mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-mac
+          path: dist/*.dmg
+
+  windows:
+    name: Windows (${{ matrix.arch }})
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        arch: [x64, arm64]
+    env:
+      HAS_AZURE: ${{ secrets.AZURE_CLIENT_ID != '' }}
+      HAS_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          key: ${{ matrix.arch }}
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
+      - name: Build app
+        shell: pwsh
+        run: ./win/build.ps1 -Arch ${{ matrix.arch }}
+
+      # Code signing: Azure Trusted Signing if configured, else a PFX certificate, else unsigned.
+      - name: Sign app (Azure Trusted Signing)
+        if: env.HAS_AZURE == 'true'
+        uses: azure/trusted-signing-action@v0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          files-folder: dist/win-${{ matrix.arch }}/Sonance
+          files-folder-filter: exe,dll
+          files-folder-recurse: false
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Sign app (PFX)
+        if: env.HAS_AZURE != 'true' && env.HAS_PFX == 'true'
+        shell: pwsh
+        env:
+          PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: ./win/sign.ps1 -Pfx $env:PFX -Password $env:PFX_PASSWORD -Files (Get-ChildItem dist/win-${{ matrix.arch }}/Sonance -Include Sonance.exe,Sonance.dll,sonance_core.dll -Recurse).FullName
+      - name: Unsigned build notice
+        if: env.HAS_AZURE != 'true' && env.HAS_PFX != 'true'
+        run: echo "::warning::No Windows signing secrets set; the Windows build is not code-signed. See docs/RELEASING.md."
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $v = "${{ env.TAG }}".TrimStart('v')
+          if ($v -notmatch '^\d') { $v = ([xml](Get-Content win/Sonance/Sonance.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1 }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$v" "/DArch=${{ matrix.arch }}" "/DSourceDir=$PWD\dist\win-${{ matrix.arch }}\Sonance" "/DOutputDir=$PWD\dist" win\installer\Sonance.iss
+          if ($LASTEXITCODE) { throw "ISCC failed" }
+          Compress-Archive -Path dist/win-${{ matrix.arch }}/Sonance -DestinationPath "dist/Sonance-$v-win-${{ matrix.arch }}-portable.zip"
+      - name: Sign installer (Azure Trusted Signing)
+        if: env.HAS_AZURE == 'true'
+        uses: azure/trusted-signing-action@v0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          files-folder: dist
+          files-folder-filter: exe
+          files-folder-recurse: false
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Sign installer (PFX)
+        if: env.HAS_AZURE != 'true' && env.HAS_PFX == 'true'
+        shell: pwsh
+        env:
+          PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: ./win/sign.ps1 -Pfx $env:PFX -Password $env:PFX_PASSWORD -Files (Get-ChildItem dist/*-setup.exe).FullName
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-win-${{ matrix.arch }}
+          path: |
+            dist/*-setup.exe
+            dist/*-portable.zip
+
+  publish:
+    name: Publish release
+    needs: [mac, windows]
+    if: github.event_name == 'push' || github.event.inputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          pattern: release-*
+          merge-multiple: true
+      - name: Checksums
+        run: cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Build provenance (Sigstore)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'out/*'
+      - name: Release notes
+        run: |
+          v="${TAG#v}"
+          # This version's section of CHANGELOG.md.
+          awk -v v="$v" '/^## /{p = index($0, "[" v "]") || index($0, " " v)} p' CHANGELOG.md | tail -n +2 > notes.md
+          {
+            echo
+            echo "### Downloads"
+            echo "- **macOS 14+** (Apple silicon and Intel): \`Sonance-$v-mac.dmg\`, signed with a Developer ID and notarized by Apple."
+            echo "- **Windows 10 (1809)+ / 11**: \`Sonance-$v-win-x64-setup.exe\` (or \`arm64\`), or the portable zip."
+            if [ "${{ secrets.AZURE_CLIENT_ID != '' || secrets.WINDOWS_CERTIFICATE_PFX != '' }}" != "true" ]; then
+              echo "  The Windows files are not code-signed yet, so SmartScreen may warn; choose **More info ▸ Run anyway**."
+            fi
+            echo
+            echo "Every file has a build provenance attestation: \`gh attestation verify <file> -R ${{ github.repository }}\`. Checksums are in \`SHA256SUMS.txt\`."
+          } >> notes.md
+          cat notes.md
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/* --clobber
+          else
+            gh release create "$TAG" out/* --title "Sonance ${TAG#v}" --notes-file notes.md --verify-tag
+          fi
