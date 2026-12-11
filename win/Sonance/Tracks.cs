@@ -189,6 +189,7 @@ public sealed partial class TracksView : Grid
             M.LaneWidth = Math.Max(100, e.NewSize.Width);
             Invalidate();
         };
+        _host.ContextFlyout = BuildLaneMenu();
         _host.PointerPressed += OnPressed;
         _host.PointerMoved += OnMoved;
         _host.PointerReleased += OnReleased;
@@ -798,6 +799,42 @@ public sealed partial class TracksView : Grid
             M.Run("select_tracks", new { ids = new[] { tr.Id }, exclusive = true });
         }
     }
+
+    /// Right-click menu for the lanes: acts on the current selection.
+    private static MenuFlyout BuildLaneMenu()
+    {
+        var m = new MenuFlyout();
+        m.Opening += (_, _) =>
+        {
+            m.Items.Clear();
+            var s = M.State;
+            bool has = s.HasSelection && s.Tracks.Any(t => t.Selected);
+            void Add(string text, Action a, bool enabled = true)
+            {
+                var i = new MenuFlyoutItem { Text = text, IsEnabled = enabled };
+                i.Click += (_, _) => a();
+                m.Items.Add(i);
+            }
+            void Sep() => m.Items.Add(new MenuFlyoutSeparator());
+            Add("Cut", () => M.Edit("cut"), has);
+            Add("Copy", () => M.Edit("copy"), has);
+            Add("Paste", () => M.Edit("paste"), s.Clipboard);
+            Add("Delete", () => M.Edit("delete"), has);
+            Sep();
+            Add("Split at Selection", () => M.Edit("split"));
+            Add("Split New", () => M.Edit("split_new"), has);
+            Add("Join", () => M.Edit("join"), has);
+            Add("Duplicate", () => M.Edit("duplicate"), has);
+            Sep();
+            Add("Silence Audio", () => M.Edit("silence"), has);
+            Add("Trim Audio", () => M.Edit("trim"), has);
+            Sep();
+            Add("Add Label at Selection", M.AddLabelAtSelection);
+            Add("Zoom to Selection", M.ZoomSelection, s.HasSelection);
+            Add("Play Selection", () => M.TogglePlay());
+        };
+        return m;
+    }
 }
 
 // MARK: - Track control panel
@@ -849,7 +886,7 @@ public sealed partial class TrackPanel : Grid
         var close = SmallIconButton("", "Close track");
         close.Click += (_, _) => M.Run("remove_tracks", new { id = Id });
         var menu = new MenuFlyout();
-        menu.Opening += (_, _) => BuildMenu(menu);
+        menu.Opening += (_, _) => BuildMenu(menu, full: false);
         _nameButton = new DropDownButton
         {
             Content = _name, Flyout = menu, Padding = new Thickness(4, 1, 4, 2), MinHeight = 0,
@@ -857,6 +894,9 @@ public sealed partial class TrackPanel : Grid
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
         };
         ToolTipService.SetToolTip(_nameButton, "Track menu");
+        var context = new MenuFlyout();
+        context.Opening += (_, _) => BuildMenu(context, full: true);
+        ContextFlyout = context;
         _collapse.Click += (_, _) =>
         {
             if (!M.Collapsed.Remove(Id)) M.Collapsed.Add(Id);
@@ -952,7 +992,7 @@ public sealed partial class TrackPanel : Grid
         _syncing = false;
     }
 
-    private void BuildMenu(MenuFlyout m)
+    private void BuildMenu(MenuFlyout m, bool full)
     {
         m.Items.Clear();
         var t = _track;
@@ -963,6 +1003,21 @@ public sealed partial class TrackPanel : Grid
             m.Items.Add(i);
         }
         Add("Name…", () => _ = Dialogs.RenameAsync(Id, t.Name));
+        if (full)
+        {
+            if (!t.IsLabel)
+            {
+                Add(t.Mute ? "Unmute" : "Mute", () => M.SetTrack(Id, new() { ["mute"] = !t.Mute }));
+                Add(t.Solo ? "Unsolo" : "Solo", () => M.SetTrack(Id, new() { ["solo"] = !t.Solo }));
+            }
+            else Add("Add Label at Selection", () => { M.SelectTrack(Id, false, false); M.AddLabelAtSelection(); });
+            Add(M.Collapsed.Contains(Id) ? "Expand" : "Collapse", () =>
+            {
+                if (!M.Collapsed.Remove(Id)) M.Collapsed.Add(Id);
+                M.NotifyChanged();
+            });
+            Add("Delete Track", () => M.Run("remove_tracks", new { id = Id }));
+        }
         m.Items.Add(new MenuFlyoutSeparator());
         Add("Move Track Up", () => M.Run("move_track", new { id = Id, to = "up" }));
         Add("Move Track Down", () => M.Run("move_track", new { id = Id, to = "down" }));

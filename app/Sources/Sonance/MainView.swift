@@ -2,24 +2,37 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Theme {
+    /// A colour that follows light and dark mode.
+    static func adaptive(light: NSColor, dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light })
+    }
+    static func gray(_ l: CGFloat, _ d: CGFloat) -> Color {
+        adaptive(light: NSColor(white: l, alpha: 1), dark: NSColor(white: d, alpha: 1))
+    }
+
     static let chrome = Color(nsColor: .windowBackgroundColor)
-    static let laneEmpty = Color(red: 0.74, green: 0.74, blue: 0.77)
-    static let laneEmptySelected = Color(red: 0.82, green: 0.82, blue: 0.86)
-    static let clipBg = Color(red: 0.90, green: 0.90, blue: 0.94)
-    static let clipBgSelected = Color.white
-    static let clipHeader = Color(red: 0.62, green: 0.66, blue: 0.86)
-    static let clipHeaderSelected = Color(red: 0.42, green: 0.48, blue: 0.82)
-    static let wave = Color(red: 0.20, green: 0.22, blue: 0.80)
-    static let waveRms = Color(red: 0.42, green: 0.46, blue: 0.95)
+    static let laneEmpty = gray(0.955, 0.115)
+    static let laneEmptySelected = gray(0.915, 0.155)
     static let tcp = Color(nsColor: .controlBackgroundColor)
-    static let tcpSelected = Color(nsColor: .selectedContentBackgroundColor).opacity(0.18)
-    static let playhead = Color(red: 0.10, green: 0.62, blue: 0.24)
-    static let cursor = Color.black
-    static let labelLane = Color(red: 0.80, green: 0.80, blue: 0.83)
-    static let labelLaneSelected = Color(red: 0.86, green: 0.86, blue: 0.90)
-    static let labelLine = Color(red: 0.25, green: 0.25, blue: 0.30)
-    static let labelTag = Color(red: 1.0, green: 1.0, blue: 0.86)
-    static let labelTagSelected = Color(red: 1.0, green: 0.92, blue: 0.55)
+    static let tcpSelected = Color.accentColor.opacity(0.14)
+    static let cursor = Color.primary.opacity(0.85)
+    static let playhead = Color.primary
+    static let separator = Color(nsColor: .separatorColor)
+
+    /// Region colours, one per track, like GarageBand and Logic.
+    static let palette: [NSColor] = [.systemBlue, .systemPurple, .systemGreen, .systemOrange, .systemPink, .systemTeal, .systemIndigo, .systemRed]
+    static func trackNSColor(_ index: Int) -> NSColor { palette[((index % palette.count) + palette.count) % palette.count] }
+    static func track(_ index: Int) -> Color { Color(nsColor: trackNSColor(index)) }
+
+    // Used by the spectrum plot.
+    static let wave = Color.accentColor
+    static let waveRms = Color.accentColor.opacity(0.6)
+
+    static let labelLane = gray(0.94, 0.13)
+    static let labelLaneSelected = gray(0.90, 0.17)
+    static let labelLine = gray(0.35, 0.70)
+    static let labelTag = adaptive(light: NSColor(calibratedRed: 1, green: 0.96, blue: 0.78, alpha: 1), dark: NSColor(calibratedRed: 0.36, green: 0.31, blue: 0.10, alpha: 1))
+    static let labelTagSelected = Color(nsColor: .systemYellow)
 }
 
 struct MainView: View {
@@ -28,8 +41,6 @@ struct MainView: View {
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 0) {
-            TopToolbar()
-            Divider()
             GeometryReader { geo in
                 let laneW = max(100, geo.size.width - AppModel.tcpWidth - AppModel.vrulerWidth)
                 VStack(spacing: 0) {
@@ -50,9 +61,13 @@ struct MainView: View {
             }
             Divider()
             SelectionBar()
-            StatusBar()
         }
         .background(Theme.chrome)
+        .toolbar { MainToolbar(model: model) }
+        .onAppear {
+            // Don't start with the cursor in a time field.
+            DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
+        }
         .navigationTitle(model.windowTitle)
         .dropDestination(for: URL.self) { urls, _ in
             model.open(urls: urls)

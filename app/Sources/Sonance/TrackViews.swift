@@ -86,6 +86,7 @@ struct TracksArea: View {
                     }
                 }
                 LanesView(laneWidth: laneWidth)
+                    .contextMenu { LaneContextMenu() }
                     .background(GeometryReader { g in
                         Color.clear
                             .onAppear { model.laneMinXInWindow = g.frame(in: .global).minX }
@@ -94,13 +95,15 @@ struct TracksArea: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Color(nsColor: .underPageBackgroundColor))
+        .background(Theme.laneEmpty)
         .overlay {
             if model.state.tracks.isEmpty && !model.recording {
-                VStack(spacing: 8) {
-                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72).opacity(0.9)
+                ContentUnavailableView {
+                    Label { Text("No Audio") } icon: {
+                        Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64)
+                    }
+                } description: {
                     Text("Drop audio files here, choose File ▸ Import Audio…, or press R to record.")
-                        .foregroundStyle(.secondary)
                 }
                 .allowsHitTesting(false)
             }
@@ -178,7 +181,7 @@ struct LanesView: View {
             let i = trackIndex(at: p.y), tr = model.state.tracks[i], y = p.y - trackTop(i)
             if tr.isLabel, let (_, part) = LabelLane.hit(tr, x: p.x, y: y, model: model) {
                 (part == .tag ? NSCursor.openHand : NSCursor.resizeLeftRight).set()
-            } else if !tr.isLabel, !model.collapsed.contains(tr.id), y < 14,
+            } else if !tr.isLabel, !model.collapsed.contains(tr.id), y < 17,
                       tr.clips.contains(where: { model.x(for: $0.start) <= p.x && p.x < model.x(for: $0.end) }) {
                 NSCursor.openHand.set()
             } else {
@@ -310,7 +313,7 @@ struct LanesView: View {
             labelWasActive = previouslyActive == ref
             return .label(ref, part, grab: t - l.t0, length: l.t1 - l.t0)
         }
-        if !tr.isLabel, !model.collapsed.contains(tr.id), y < 14, !flags.contains(.shift), !flags.contains(.command),
+        if !tr.isLabel, !model.collapsed.contains(tr.id), y < 17, !flags.contains(.shift), !flags.contains(.command),
            let ci = tr.clips.firstIndex(where: { $0.start <= t && t < $0.end }) {
             NSCursor.closedHand.set()
             if !tr.selected { model.selectTrack(tr.id, extend: false, toggle: false) }
@@ -391,7 +394,7 @@ struct TrackLane: View {
         let collapsed = model.collapsed.contains(track.id)
         let h = model.height(of: track.id) - 3
         let channels = track.channels
-        let chH = (h - 14) / CGFloat(channels)
+        let chH = (h - 16) / CGFloat(channels)
         let spp = 1 / model.pxPerSec
         let w = Int(width)
         let t0 = model.hOffset
@@ -409,37 +412,44 @@ struct TrackLane: View {
             } : []
         let pps = model.pxPerSec
         let samplesPerPixel = spp * Double(s.rate)
+        let ns = Theme.trackNSColor(s.tracks.firstIndex { $0.id == track.id } ?? 0)
+        let tint = Color(nsColor: ns)
+        let waveColor = tint
+        let rmsColor = Color(nsColor: ns.blended(withFraction: 0.45, of: .white) ?? ns)
 
         Canvas { ctx, size in
             let sel = track.selected && s.hasSelection
             let selX0 = CGFloat((s.sel0 - t0) * pps), selX1 = CGFloat((s.sel1 - t0) * pps)
             ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(track.selected ? Theme.laneEmptySelected : Theme.laneEmpty))
             if sel {
-                ctx.fill(Path(CGRect(x: selX0, y: 0, width: selX1 - selX0, height: h)), with: .color(.white.opacity(0.35)))
+                ctx.fill(Path(CGRect(x: selX0, y: 0, width: selX1 - selX0, height: h)), with: .color(.primary.opacity(0.07)))
             }
-            let headerH: CGFloat = collapsed ? 0 : 14
+            let headerH: CGFloat = collapsed ? 0 : 16
             for c in track.clips {
                 let x0 = CGFloat((c.start - t0) * pps), x1 = CGFloat((c.end - t0) * pps)
                 if x1 < 0 || x0 > size.width { continue }
-                let r = CGRect(x: x0, y: 0, width: x1 - x0, height: h)
-                ctx.fill(Path(roundedRect: r, cornerRadius: 3), with: .color(Theme.clipBg))
+                let r = CGRect(x: x0, y: 1, width: x1 - x0, height: h - 2)
+                let shape = Path(roundedRect: r, cornerRadius: 6, style: .continuous)
+                ctx.fill(shape, with: .color(tint.opacity(track.selected ? 0.22 : 0.16)))
                 if sel {
-                    let i = r.intersection(CGRect(x: selX0, y: 0, width: selX1 - selX0, height: h))
-                    if !i.isNull { ctx.fill(Path(i), with: .color(Theme.clipBgSelected)) }
+                    var c = ctx
+                    c.clip(to: shape)
+                    c.fill(Path(CGRect(x: selX0, y: 0, width: selX1 - selX0, height: h)), with: .color(tint.opacity(0.30)))
                 }
                 if headerH > 0 {
-                    ctx.fill(Path(roundedRect: CGRect(x: x0, y: 0, width: x1 - x0, height: headerH), cornerRadius: 3),
-                             with: .color(track.selected ? Theme.clipHeaderSelected : Theme.clipHeader))
+                    var c = ctx
+                    c.clip(to: shape)
+                    c.fill(Path(CGRect(x: x0, y: 0, width: x1 - x0, height: headerH + 1)), with: .color(tint.opacity(track.selected ? 0.95 : 0.7)))
                     if x1 - x0 > 50 {
-                        ctx.draw(Text(track.name).font(.system(size: 9, weight: .medium)).foregroundColor(.white),
-                                 at: CGPoint(x: max(x0, 0) + 4, y: 1), anchor: .topLeading)
+                        c.draw(Text(track.name).font(.system(size: 10, weight: .semibold)).foregroundColor(.white),
+                               at: CGPoint(x: max(x0, 0) + 7, y: 2), anchor: .topLeading)
                     }
                 }
-                ctx.stroke(Path(roundedRect: r, cornerRadius: 3), with: .color(.black.opacity(0.25)), lineWidth: 0.5)
+                ctx.stroke(shape, with: .color(tint.opacity(track.selected ? 0.9 : 0.5)), lineWidth: track.selected ? 1 : 0.5)
             }
 
             if collapsed, let c = collapsedCols.first {
-                drawWave(ctx, c, top: 0, height: h, spp: samplesPerPixel)
+                drawWave(ctx, c, top: 0, height: h, spp: samplesPerPixel, wave: waveColor, rms: rmsColor)
                 return
             }
             for ch in 0..<channels {
@@ -451,19 +461,19 @@ struct TrackLane: View {
                         cc.draw(Image(decorative: img, scale: 1), in: CGRect(x: 0, y: top, width: CGFloat(w), height: chH))
                     }
                     if sel {
-                        ctx.fill(Path(CGRect(x: selX0, y: top, width: selX1 - selX0, height: chH)), with: .color(.white.opacity(0.22)))
+                        ctx.fill(Path(CGRect(x: selX0, y: top, width: selX1 - selX0, height: chH)), with: .color(.white.opacity(0.18)))
                     }
                 } else {
-                    drawWave(ctx, cols[ch], top: top, height: chH, spp: samplesPerPixel)
+                    drawWave(ctx, cols[ch], top: top, height: chH, spp: samplesPerPixel, wave: waveColor, rms: rmsColor)
                 }
                 if ch > 0 {
-                    ctx.fill(Path(CGRect(x: 0, y: top, width: size.width, height: 0.5)), with: .color(.black.opacity(0.3)))
+                    ctx.fill(Path(CGRect(x: 0, y: top, width: size.width, height: 0.5)), with: .color(tint.opacity(0.35)))
                 }
             }
         }
     }
 
-    private func drawWave(_ ctx: GraphicsContext, _ c: Engine.Columns, top: CGFloat, height: CGFloat, spp: Double) {
+    private func drawWave(_ ctx: GraphicsContext, _ c: Engine.Columns, top: CGFloat, height: CGFloat, spp: Double, wave: Color, rms rmsColor: Color) {
         let mid = top + height / 2
         let half = height / 2 - 1
         if spp < 1 {
@@ -476,7 +486,7 @@ struct TrackLane: View {
                 let p = CGPoint(x: CGFloat(x), y: mid - CGFloat(v) * half)
                 if started { path.addLine(to: p) } else { path.move(to: p); started = true }
             }
-            ctx.stroke(path, with: .color(Theme.wave), lineWidth: 1)
+            ctx.stroke(path, with: .color(wave), lineWidth: 1)
             return
         }
         var peak = Path()
@@ -491,8 +501,8 @@ struct TrackLane: View {
             let ry0 = max(y0, mid - r * half), ry1 = min(y1, mid + r * half)
             if ry1 > ry0 { rms.addRect(CGRect(x: CGFloat(x), y: ry0, width: 1, height: ry1 - ry0)) }
         }
-        ctx.fill(peak, with: .color(Theme.wave))
-        ctx.fill(rms, with: .color(Theme.waveRms))
+        ctx.fill(peak, with: .color(wave))
+        ctx.fill(rms, with: .color(rmsColor))
     }
 }
 
@@ -535,7 +545,7 @@ struct VRuler: View {
                 return
             }
             let h = size.height - 3
-            let chH = (h - 14) / CGFloat(channels)
+            let chH = (h - 16) / CGFloat(channels)
             for ch in 0..<channels {
                 let top = 14 + CGFloat(ch) * chH
                 for v in stride(from: 1.0, through: -1.0, by: -0.5) {
@@ -595,7 +605,7 @@ struct TrackControlPanel: View {
                     }
                     }
                 } label: {
-                    Text(track.name).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                    Text(track.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize(horizontal: false, vertical: true)
@@ -612,8 +622,8 @@ struct TrackControlPanel: View {
                 Spacer(minLength: 0)
             } else {
             HStack(spacing: 4) {
-                PillToggle(title: "Mute", on: track.mute, color: .orange) { model.setTrack(track.id, ["mute": !track.mute]) }
-                PillToggle(title: "Solo", on: track.solo, color: .yellow) { model.setTrack(track.id, ["solo": !track.solo]) }
+                PillToggle(title: "Mute", on: track.mute, color: Color(nsColor: .systemTeal)) { model.setTrack(track.id, ["mute": !track.mute]) }
+                PillToggle(title: "Solo", on: track.solo, color: Color(nsColor: .systemYellow)) { model.setTrack(track.id, ["solo": !track.solo]) }
             }
             if !collapsed {
                 HStack(spacing: 3) {
@@ -650,15 +660,21 @@ struct TrackControlPanel: View {
             }
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.top, 4)
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
+        .padding(.top, 5)
         .padding(.bottom, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(track.selected ? Theme.tcpSelected : Color.clear)
         .background(Theme.tcp)
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.black.opacity(0.35)).frame(height: 3) }
-        .overlay(alignment: .trailing) { Rectangle().fill(Color.black.opacity(0.15)).frame(width: 1) }
+        .overlay(alignment: .leading) {
+            Rectangle().fill(track.isLabel ? Color(nsColor: .systemYellow) : Theme.track(model.state.tracks.firstIndex { $0.id == track.id } ?? 0))
+                .frame(width: 4)
+        }
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.separator).frame(height: 1) }
+        .overlay(alignment: .trailing) { Rectangle().fill(Theme.separator).frame(width: 1) }
         .contentShape(Rectangle())
+        .contextMenu { TrackContextMenu(track: track) }
         .onTapGesture {
             let f = NSEvent.modifierFlags
             if f.contains(.command) {
@@ -673,6 +689,69 @@ struct TrackControlPanel: View {
     }
 }
 
+/// Right-click menu for a track header.
+struct TrackContextMenu: View {
+    @Environment(AppModel.self) private var model
+    var track: TrackState
+    var body: some View {
+        Button("Rename…") { model.sheet = .rename(track.id, track.name) }
+        if !track.isLabel {
+            Button(track.mute ? "Unmute" : "Mute") { model.setTrack(track.id, ["mute": !track.mute]) }
+            Button(track.solo ? "Unsolo" : "Solo") { model.setTrack(track.id, ["solo": !track.solo]) }
+            Divider()
+            Picker("View", selection: Binding(get: { track.view }, set: { model.setTrack(track.id, ["view": $0]) })) {
+                Text("Waveform").tag("waveform")
+                Text("Spectrogram").tag("spectrogram")
+            }
+            Button(track.channels == 2 ? "Make Mono" : "Make Stereo") {
+                model.selectTrack(track.id, extend: false, toggle: false)
+                model.run(track.channels == 2 ? "stereo_to_mono" : "make_stereo")
+            }
+        } else {
+            Button("Add Label at Selection") {
+                model.selectTrack(track.id, extend: false, toggle: false)
+                model.addLabelAtSelection()
+            }
+        }
+        Divider()
+        Menu("Move Track") {
+            Button("Up") { model.run("move_track", ["id": track.id, "to": "up"]) }
+            Button("Down") { model.run("move_track", ["id": track.id, "to": "down"]) }
+            Button("To Top") { model.run("move_track", ["id": track.id, "to": "top"]) }
+            Button("To Bottom") { model.run("move_track", ["id": track.id, "to": "bottom"]) }
+        }
+        Button(model.collapsed.contains(track.id) ? "Expand" : "Collapse") {
+            if model.collapsed.contains(track.id) { model.collapsed.remove(track.id) } else { model.collapsed.insert(track.id) }
+        }
+        Divider()
+        Button("Delete Track", role: .destructive) { model.run("remove_tracks", ["id": track.id]) }
+    }
+}
+
+/// Right-click menu for the waveform and label lanes: acts on the current selection.
+struct LaneContextMenu: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        let has = model.state.hasSelection && model.state.anyTrackSelected
+        Button("Cut") { model.edit("cut") }.disabled(!has)
+        Button("Copy") { model.edit("copy") }.disabled(!has)
+        Button("Paste") { model.edit("paste") }.disabled(!model.state.clipboard)
+        Button("Delete") { model.edit("delete") }.disabled(!has)
+        Divider()
+        Button("Split at Selection") { model.edit("split") }
+        Button("Split New") { model.edit("split_new") }.disabled(!has)
+        Button("Join") { model.edit("join") }.disabled(!has)
+        Button("Duplicate") { model.edit("duplicate") }.disabled(!has)
+        Divider()
+        Button("Silence Audio") { model.edit("silence") }.disabled(!has)
+        Button("Trim Audio") { model.edit("trim") }.disabled(!has)
+        Divider()
+        Button("Add Label at Selection") { model.addLabelAtSelection() }
+        Button("Zoom to Selection") { model.zoomSelection() }.disabled(!model.state.hasSelection)
+        Button("Play Selection") { model.togglePlay() }
+    }
+}
+
 struct PillToggle: View {
     var title: String
     var on: Bool
@@ -683,8 +762,8 @@ struct PillToggle: View {
             Text(title)
                 .font(.system(size: 10, weight: .medium))
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 4).fill(on ? color.opacity(0.85) : Color.primary.opacity(0.08)))
+                .padding(.vertical, 3)
+                .background(Capsule().fill(on ? color : Color.primary.opacity(0.08)))
                 .foregroundStyle(on ? Color.black : Color.primary)
         }
         .buttonStyle(.plain)

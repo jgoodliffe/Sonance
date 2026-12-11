@@ -53,16 +53,33 @@ From top to bottom:
 
 | Area | What it does |
 |---|---|
-| **Toolbar** | Transport buttons (Pause, Play, Stop, Skip to Start, Skip to End, Record, Loop), edit buttons (Cut, Copy, Paste, Trim, Silence), Undo/Redo, Zoom, and the recording (microphone) and playback (speaker) level meters. |
-| **Timeline** | The time ruler. Click it to start playback from that point. The selection is shaded and the playback position is a green triangle. |
+| **Toolbar** | Transport buttons (Skip to Start, Play/Pause, Stop, Record, Skip to End, Loop), the **time display**, Undo/Redo, Zoom, and the recording (microphone) and playback (speaker) level meters. On Windows the toolbar also has Cut, Copy, Paste, Trim and Silence buttons. |
+| **Timeline** | The time ruler. Click it to start playback from that point. The selection is shaded and the playback position is a triangle. |
 | **Tracks** | One row per track. On the left is the **track control panel**, then a small amplitude scale, then the audio itself. |
 | **Horizontal scroll bar** | Scrolls through the project when you are zoomed in. |
-| **Selection toolbar** | Project rate, exact selection times you can type into, and the current audio position. |
-| **Status bar** | What Sonance is doing (Playing, Recording, Stopped) and the actual project rate. |
+| **Selection bar** | Project rate, exact selection times you can type into, and what Sonance is doing (Playing, Recording, Stopped). |
+
+### Time display
+
+The large clock in the middle of the toolbar shows the playback position in hours, minutes, seconds and milliseconds. While stopped it shows the start of the selection; while recording it shows how long you have recorded, in red. Under the time are the current state and the mode.
+
+**Click the time display** to switch between:
+
+- **Position**: time from the start of the project.
+- **Remaining**: a countdown (shown with a minus sign) to the end of the selection, or to the end of the project when nothing is selected or playback has passed the selection.
+
+Sonance remembers your choice. Beside the clock are the selection's start and length.
+
+### Right-click menus
+
+- **Right-click the audio** (or label lane) for Cut, Copy, Paste, Delete, Split, Split New, Join, Duplicate, Silence Audio, Trim Audio, Add Label at Selection, Zoom to Selection and Play. These act on the current selection.
+- **Right-click a track's control panel** for Rename, Mute/Solo, Waveform/Spectrogram view, Make Mono/Stereo, Move Track, Collapse/Expand and Delete Track.
+
+On a Mac, <kbd>Control</kbd>-click or a two-finger click works too.
 
 ### Track control panel
 
-Each audio track has:
+Each track has a coloured strip on the left; its clips and waveform are drawn in the same colour. Each audio track has:
 
 - **✕** closes (removes) the track.
 - **The track name**, which opens the track menu: rename, move up/down/top/bottom, switch between **Waveform** and **Spectrogram** view, and Make Mono / Make Stereo.

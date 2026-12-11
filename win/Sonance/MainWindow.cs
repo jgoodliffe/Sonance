@@ -39,7 +39,10 @@ public sealed partial class MainWindow : Window
     private readonly CanvasControl _meters = new() { Width = 300, Height = 30 };
     private readonly TextBlock _status = new() { FontSize = 12, Opacity = 0.75 };
     private readonly TextBlock _actualRate = new() { FontSize = 12, Opacity = 0.75 };
-    private readonly TextBlock _position = new() { FontFamily = new FontFamily("Consolas"), FontSize = 14, Foreground = new SolidColorBrush(Color.FromArgb(255, 80, 230, 110)) };
+    private readonly TextBlock _position = new() { FontFamily = new FontFamily("Segoe UI Variable Display"), FontSize = 26, FontWeight = Microsoft.UI.Text.FontWeights.SemiLight, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly TextBlock _positionCaption = new() { FontSize = 10, Opacity = 0.65, CharacterSpacing = 60, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly TextBlock _selInfo = new() { FontSize = 11, FontFamily = new FontFamily("Segoe UI Variable Text"), VerticalAlignment = VerticalAlignment.Center, Opacity = 0.85 };
+    private bool _countdown;
     private readonly ComboBox _rate = new() { MinWidth = 110 };
     private readonly ComboBox _selMode = new() { MinWidth = 230, FontSize = 12 };
     private readonly TextBox _selStart = TimeBox("Selection start");
@@ -161,6 +164,7 @@ public sealed partial class MainWindow : Window
         var bar = new Grid { Padding = new Thickness(10, 6, 10, 6), ColumnSpacing = 14 };
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
 
         Button Tb(UIElement content, string tip, Action a, double w = 38)
@@ -208,10 +212,29 @@ public sealed partial class MainWindow : Window
             Tb(Icon(""), "Fit project to width (Ctrl+F)", M.ZoomFit, 34)));
         bar.Children.Add(left);
 
+        // Large time display: click to switch between position and time remaining.
+        var lcd = new StackPanel { Spacing = -2 };
+        lcd.Children.Add(_position);
+        lcd.Children.Add(_positionCaption);
+        var lcdRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
+        lcdRow.Children.Add(lcd);
+        lcdRow.Children.Add(new Border { Width = 1, Height = 30, Background = Theme.Brush("DividerStrokeColorDefaultBrush") });
+        lcdRow.Children.Add(_selInfo);
+        var lcdButton = new Button
+        {
+            Content = lcdRow, Padding = new Thickness(14, 2, 14, 4), CornerRadius = new CornerRadius(8),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        lcdButton.Click += (_, _) => { _countdown = !_countdown; Sync(); };
+        ToolTipService.SetToolTip(lcdButton, "Click to switch between position and time remaining");
+        AutomationProperties.SetName(lcdButton, "Time display");
+        Grid.SetColumn(lcdButton, 1);
+        bar.Children.Add(lcdButton);
+
         _meters.Draw += DrawMeters;
         _meters.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetName(_meters, "Recording and playback meters");
-        Grid.SetColumn(_meters, 1);
+        Grid.SetColumn(_meters, 2);
         bar.Children.Add(_meters);
         return bar;
     }
@@ -301,17 +324,16 @@ public sealed partial class MainWindow : Window
             M.SetSelection(s.Sel0, ShowLength ? s.Sel0 + v : v);
         });
 
-        var pos = new Border
-        {
-            Child = _position, Background = new SolidColorBrush(Color.FromArgb(220, 0, 0, 0)), CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(8, 3, 8, 3), VerticalAlignment = VerticalAlignment.Bottom,
-        };
-        AutomationProperties.SetName(pos, "Audio position");
-        bar.Children.Add(Labeled("Audio Position", pos));
         return bar;
     }
 
     private bool ShowLength => _selMode.SelectedIndex == 1;
+
+    private static string Lcd(double t)
+    {
+        long ms = (long)Math.Round(Math.Max(0, t) * 1000);
+        return $"{ms / 3_600_000:00}:{ms / 60_000 % 60:00}:{ms / 1000 % 60:00}.{ms % 1000:000}";
+    }
 
     private void WireTime(TextBox box, Action<double> commit)
     {
@@ -559,7 +581,16 @@ public sealed partial class MainWindow : Window
         _hscroll.LargeChange = visible * 0.9;
         _hscroll.SmallChange = visible / 10;
         _hscroll.Value = M.HOffset;
-        _position.Text = Fmt.Time(M.Playing || M.Recording ? M.Playhead : s.Sel0);
+        {
+            double pos = M.Recording ? M.RecordedSecs : M.Playing ? M.Playhead : s.Sel0;
+            double end = s.HasSelection && pos <= s.Sel1 ? s.Sel1 : s.Duration;
+            bool cd = _countdown && !M.Recording;
+            _position.Text = (cd ? "−" : "") + Lcd(cd ? Math.Max(0, end - pos) : pos);
+            if (M.Recording) _position.Foreground = new SolidColorBrush(Color.FromArgb(255, 220, 40, 40));
+            else _position.ClearValue(TextBlock.ForegroundProperty);
+            _positionCaption.Text = (M.Recording ? "RECORDING" : M.Paused ? "PAUSED" : M.Playing ? "PLAYING" : "STOPPED") + " · " + (cd ? "REMAINING" : "POSITION");
+            _selInfo.Text = $"START   {Lcd(s.Sel0)}\nLENGTH  {Lcd(s.Sel1 - s.Sel0)}";
+        }
         _ruler.Invalidate();
         _meters.Invalidate();
         _syncing = false;

@@ -17,6 +17,13 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshot-mac-dark.png">
+    <img src="docs/images/screenshot-mac-light.png" width="860" alt="Sonance on macOS: a speech recording with a selection, the large time display counting down in the toolbar">
+  </picture>
+</p>
+
 ---
 
 Sonance is a multitrack waveform editor with the layout, menus and keyboard shortcuts people already know from classic audio editors. Record, cut, arrange, label, process and export audio, with unlimited undo.

@@ -154,7 +154,7 @@ struct SpectrumView: View {
             var fill = path
             fill.addLine(to: CGPoint(x: left + w, y: 6 + h))
             fill.addLine(to: CGPoint(x: left, y: 6 + h))
-            ctx.fill(fill, with: .color(Theme.waveRms.opacity(0.35)))
+            ctx.fill(fill, with: .color(Color.accentColor.opacity(0.2)))
             ctx.stroke(path, with: .color(Theme.wave), lineWidth: 1)
             if let hp = hover, hp.x > left {
                 let f = fMin * pow(fMax / fMin, Double((hp.x - left) / w))

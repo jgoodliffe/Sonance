@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.1 — unreleased
+
+### Changed
+- **A more Mac-like look.** Transport, undo, zoom and meters now live in the native window toolbar with SF Symbols. Each track has its own colour, used for its header strip, rounded clips and waveform. Light and dark mode follow the system, and the bottom bar is slimmer.
+- **Large time display** in the toolbar (Mac and Windows). Click it to switch between position and a countdown of the time remaining. It replaces the small "Audio Position" box.
+
+### Added
+- **Right-click menus** on the audio (edit commands for the selection) and on track headers (rename, mute/solo, view, move, delete), on Mac and Windows.
+
+### Fixed
+- The selection time fields on the Mac now follow the selection as it changes.
+
 ## 0.3.0 — 2026-12-11
 
 ### Added

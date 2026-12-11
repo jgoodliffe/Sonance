@@ -30,6 +30,7 @@ struct SonanceApp: App {
                 .frame(minWidth: 900, minHeight: 520)
         }
         .defaultSize(width: 1280, height: 780)
+        .windowToolbarStyle(.unified(showsTitle: true))
         .commands { AppCommands(model: model) }
 
         Window("Sonance Manual", id: "help") {

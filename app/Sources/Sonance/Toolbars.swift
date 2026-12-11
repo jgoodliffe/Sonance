@@ -1,95 +1,150 @@
+import AppKit
 import SwiftUI
 
-struct TopToolbar: View {
-    @Environment(AppModel.self) private var model
+/// The window toolbar: transport on the left, the time display in the middle,
+/// editing, zoom and meters on the right (like Logic Pro's control bar).
+struct MainToolbar: ToolbarContent {
+    let model: AppModel
 
-    var body: some View {
-        HStack(spacing: 14) {
-            ToolbarGroup {
-                TransportButton(symbol: "pause.fill", help: "Pause (P)", active: model.paused) { model.pause() }
-                TransportButton(symbol: "play.fill", help: "Play (Space) / Loop Play (Shift+Space)", active: model.playing && !model.recording, tint: .green) { model.togglePlay() }
-                TransportButton(symbol: "stop.fill", help: "Stop") { model.stop() }
-                TransportButton(symbol: "backward.end.fill", help: "Skip to Start (Home)") { model.skipToStart() }
-                TransportButton(symbol: "forward.end.fill", help: "Skip to End (End)") { model.skipToEnd() }
-                TransportButton(symbol: "circle.fill", help: "Record (R)", active: model.recording, tint: .red) { model.record() }
-                TransportButton(symbol: "repeat", help: "Enable Looping (L)", active: model.loop, tint: .blue) { model.loop.toggle() }
+    /// Toolbars draw symbols as templates (grey); a non-template image keeps the red.
+    static func recordIcon(filled: Bool) -> NSImage {
+        let cfg = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular).applying(.init(paletteColors: [.systemRed]))
+        let img = NSImage(systemSymbolName: filled ? "record.circle.fill" : "record.circle", accessibilityDescription: "Record")?
+            .withSymbolConfiguration(cfg) ?? NSImage()
+        img.isTemplate = false
+        return img
+    }
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            ControlGroup {
+                Button { model.skipToStart() } label: { Label("Skip to Start", systemImage: "backward.end.fill") }
+                    .help("Skip to Start (Home)")
+                Button {
+                    if model.playing || model.paused { model.pause() } else { model.togglePlay() }
+                } label: {
+                    Label(model.playing && !model.paused ? "Pause" : "Play",
+                          systemImage: model.playing && !model.paused ? "pause.fill" : "play.fill")
+                }
+                .help("Play (Space), Pause (P)")
+                Button { model.stop() } label: { Label("Stop", systemImage: "stop.fill") }
+                    .help("Stop")
+                Button { model.record() } label: {
+                    Label {
+                        Text("Record")
+                    } icon: {
+                        Image(nsImage: Self.recordIcon(filled: model.recording))
+                    }
+                }
+                .help("Record (R)")
+                Button { model.skipToEnd() } label: { Label("Skip to End", systemImage: "forward.end.fill") }
+                    .help("Skip to End (End)")
             }
-            ToolbarGroup {
-                SmallButton(symbol: "scissors", help: "Cut") { model.edit("cut") }
-                SmallButton(symbol: "doc.on.doc", help: "Copy") { model.edit("copy") }
-                SmallButton(symbol: "doc.on.clipboard", help: "Paste") { model.edit("paste") }
-                SmallButton(symbol: "arrow.left.and.right.square", help: "Trim audio outside selection") { model.edit("trim") }
-                SmallButton(symbol: "speaker.slash", help: "Silence audio selection") { model.edit("silence") }
+            .controlGroupStyle(.navigation)
+        }
+        ToolbarItem(placement: .navigation) {
+            Toggle(isOn: Binding(get: { model.loop }, set: { model.loop = $0 })) {
+                Label("Loop", systemImage: "repeat")
             }
-            ToolbarGroup {
-                SmallButton(symbol: "arrow.uturn.backward", help: "Undo", enabled: model.state.canUndo) { model.undo() }
-                SmallButton(symbol: "arrow.uturn.forward", help: "Redo", enabled: model.state.canRedo) { model.redo() }
+            .toggleStyle(.button)
+            .help("Enable Looping (L)")
+        }
+
+        ToolbarItem(placement: .principal) {
+            TimeDisplay()
+        }
+
+        ToolbarItem(placement: .primaryAction) {
+            ControlGroup {
+                Button { model.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+                    .disabled(!model.state.canUndo).help("Undo (⌘Z)")
+                Button { model.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
+                    .disabled(!model.state.canRedo).help("Redo (⇧⌘Z)")
             }
-            ToolbarGroup {
-                SmallButton(symbol: "plus.magnifyingglass", help: "Zoom In (⌘1)") { model.zoomIn() }
-                SmallButton(symbol: "minus.magnifyingglass", help: "Zoom Out (⌘3)") { model.zoomOut() }
-                SmallButton(symbol: "arrow.up.left.and.down.right.magnifyingglass", help: "Fit selection to width (⌘E)") { model.zoomSelection() }
-                SmallButton(symbol: "arrow.left.and.right", help: "Fit project to width (⌘F)") { model.zoomFit() }
+        }
+        ToolbarItem(placement: .primaryAction) {
+            ControlGroup {
+                Button { model.zoomOut() } label: { Label("Zoom Out", systemImage: "minus.magnifyingglass") }.help("Zoom Out (⌘3)")
+                Button { model.zoomIn() } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }.help("Zoom In (⌘1)")
+                Button { model.zoomFit() } label: { Label("Fit Project", systemImage: "arrow.left.and.right") }.help("Fit project to width (⌘F)")
             }
-            Spacer(minLength: 8)
+        }
+        ToolbarItem(placement: .primaryAction) {
             VStack(alignment: .leading, spacing: 3) {
                 MeterBar(symbol: "mic.fill", l: model.meters[2], r: model.meters[3], holdL: model.meterHold[2], holdR: model.meterHold[3])
                 MeterBar(symbol: "speaker.wave.2.fill", l: model.meters[0], r: model.meters[1], holdL: model.meterHold[0], holdR: model.meterHold[1])
             }
-            .frame(width: 300)
+            .frame(width: 150)
+            .help("Recording and playback levels")
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
     }
 }
 
-struct ToolbarGroup<Content: View>: View {
-    @ViewBuilder var content: Content
-    var body: some View {
-        HStack(spacing: 3) { content }
-            .padding(3)
-            .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.05)))
+/// Large time display in the toolbar. Click the time to switch between
+/// elapsed time and a countdown to the end of the selection or project.
+struct TimeDisplay: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage("timeDisplayCountdown") private var countdown = false
+
+    static func lcd(_ t: Double) -> String {
+        let t = max(0, t)
+        let ms = Int((t * 1000).rounded())
+        return String(format: "%02d:%02d:%02d.%03d", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
     }
-}
-
-struct TransportButton: View {
-    var symbol: String
-    var help: String
-    var active = false
-    var tint: Color = .primary
-    var action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(symbol == "circle.fill" ? Color.red : (active ? tint : Color.primary.opacity(0.85)))
-                .frame(width: 34, height: 30)
-                .background(RoundedRectangle(cornerRadius: 6).fill(active ? tint.opacity(0.18) : Color.primary.opacity(0.06)))
-        }
-        .buttonStyle(.plain)
-        .help(help)
-        .accessibilityLabel(help.components(separatedBy: " (").first ?? help)
-    }
-}
+        let s = model.state
+        let active = model.playing || model.recording
+        let pos = model.recording ? model.recordedSecs : (active ? model.playhead : s.sel0)
+        let end = s.hasSelection && pos <= s.sel1 ? s.sel1 : s.duration
+        let showCountdown = countdown && !model.recording
+        let value = showCountdown ? max(0, end - pos) : pos
+        let status = model.recording ? "RECORDING" : model.paused ? "PAUSED" : model.playing ? "PLAYING" : "STOPPED"
+        let statusColor: Color = model.recording ? .red : model.playing && !model.paused ? .green : .secondary
 
-struct SmallButton: View {
-    var symbol: String
-    var help: String
-    var enabled = true
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 12))
-                .frame(width: 26, height: 26)
+        HStack(spacing: 14) {
+            Button { countdown.toggle() } label: {
+                VStack(spacing: 0) {
+                    Text((showCountdown ? "−" : " ") + Self.lcd(value))
+                        .font(.system(size: 24, weight: .medium, design: .rounded).monospacedDigit())
+                        .foregroundStyle(model.recording ? Color.red : Color.primary)
+                        .contentTransition(.numericText())
+                    HStack(spacing: 5) {
+                        Circle().fill(statusColor).frame(width: 6, height: 6)
+                        Text(status)
+                        Text("·")
+                        Text(showCountdown ? "REMAINING" : "POSITION")
+                    }
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .tracking(0.6)
+                }
                 .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(countdown ? "Showing time remaining. Click to show position." : "Showing position. Click to count down to the end.")
+
+            Divider().frame(height: 30)
+
+            Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 1) {
+                GridRow {
+                    Text("START").foregroundStyle(.secondary)
+                    Text(Self.lcd(s.sel0))
+                }
+                GridRow {
+                    Text("LENGTH").foregroundStyle(.secondary)
+                    Text(Self.lcd(s.sel1 - s.sel0))
+                }
+            }
+            .font(.system(size: 10, weight: .medium).monospacedDigit())
         }
-        .buttonStyle(.borderless)
-        .disabled(!enabled)
-        .help(help)
-        .accessibilityLabel(help.components(separatedBy: " (").first ?? help)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 3)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.quaternary.opacity(0.6)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.separator.opacity(0.6)))
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Time display")
     }
 }
 
@@ -142,47 +197,36 @@ struct SelectionBar: View {
     private let rates = [8000, 11025, 16000, 22050, 32000, 44100, 48000, 88200, 96000, 176400, 192000]
 
     var body: some View {
-        HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Project Rate (Hz)").font(.caption2).foregroundStyle(.secondary)
-                Picker("", selection: Binding(get: { model.state.rate }, set: { model.run("set_rate", ["rate": $0]) })) {
-                    ForEach(rates, id: \.self) { Text("\($0)").tag($0) }
-                }
-                .labelsHidden()
-                .frame(width: 100)
+        HStack(spacing: 12) {
+            Picker("Rate", selection: Binding(get: { model.state.rate }, set: { model.run("set_rate", ["rate": $0]) })) {
+                ForEach(rates, id: \.self) { Text("\($0) Hz").tag($0) }
             }
-            Divider().frame(height: 30)
-            VStack(alignment: .leading, spacing: 2) {
-                Picker("", selection: $showLength) {
-                    Text("Start and End of Selection").tag(false)
-                    Text("Start and Length of Selection").tag(true)
-                }
-                .labelsHidden()
-                .controlSize(.mini)
-                .frame(width: 210)
-                HStack(spacing: 6) {
-                    TimeField(value: model.state.sel0) { v in
-                        let len = model.state.sel1 - model.state.sel0
-                        model.run("set_selection", ["t0": v, "t1": showLength ? v + len : max(v, model.state.sel1)])
-                    }
-                    TimeField(value: showLength ? model.state.sel1 - model.state.sel0 : model.state.sel1) { v in
-                        model.run("set_selection", ["t0": model.state.sel0, "t1": showLength ? model.state.sel0 + v : v])
-                    }
-                }
+            .frame(width: 140)
+            .help("Project Rate")
+            Divider().frame(height: 18)
+            Picker("Selection", selection: $showLength) {
+                Text("Start – End").tag(false)
+                Text("Start + Length").tag(true)
             }
-            Divider().frame(height: 30)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Audio Position").font(.caption2).foregroundStyle(.secondary)
-                Text(Fmt.time(model.playing || model.recording ? model.playhead : model.state.sel0))
-                    .font(.system(.body, design: .monospaced))
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.75)))
-                    .foregroundStyle(Color.green)
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 180)
+            TimeField(value: model.state.sel0) { v in
+                let len = model.state.sel1 - model.state.sel0
+                model.run("set_selection", ["t0": v, "t1": showLength ? v + len : max(v, model.state.sel1)])
+            }
+            TimeField(value: showLength ? model.state.sel1 - model.state.sel0 : model.state.sel1) { v in
+                model.run("set_selection", ["t0": model.state.sel0, "t1": showLength ? model.state.sel0 + v : v])
             }
             Spacer()
+            Text(model.recording ? "Recording" : model.paused ? "Paused" : model.playing ? "Playing" : "Stopped")
+                .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
+        .controlSize(.small)
+        .font(.system(size: 11))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.bar)
     }
 }
 
@@ -190,19 +234,24 @@ struct TimeField: View {
     var value: Double
     var commit: (Double) -> Void
     @State private var text = ""
+    @State private var edited = false
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField("", text: $text)
-            .font(.system(.body, design: .monospaced))
-            .frame(width: 160)
+        // Shows the live value until the user types; then shows what they typed.
+        TextField("", text: Binding(
+            get: { edited ? text : Fmt.time(value) },
+            set: { v in
+                if v != Fmt.time(value) || edited { text = v; edited = true }
+            }))
+            .font(.system(size: 11).monospacedDigit())
+            .frame(width: 140)
             .textFieldStyle(.roundedBorder)
             .focused($focused)
-            .onAppear { text = Fmt.time(value) }
-            .onChange(of: value) { _, v in if !focused { text = Fmt.time(v) } }
+            .onChange(of: focused) { _, f in if !f { edited = false } }
             .onSubmit {
-                if let v = Fmt.parse(text) { commit(v) }
-                text = Fmt.time(value)
+                if edited, let v = Fmt.parse(text) { commit(v) }
+                edited = false
                 focused = false
             }
     }
