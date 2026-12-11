@@ -269,6 +269,7 @@ struct ExportOptions: View {
             }
             .labelsHidden()
             .frame(width: 200)
+            Toggle("Mask (AI-detector fingerprint)", isOn: Binding(get: { model.exportMask }, set: { model.exportMask = $0 }))
         }
         .padding(8)
     }

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.1 — unreleased
+## 0.3.1 — 2026-12-11
 
 ### Changed
 - **A more Mac-like look.** Transport, undo, zoom and meters now live in the native window toolbar with SF Symbols. Each track has its own colour, used for its header strip, rounded clips and waveform. Light and dark mode follow the system, and the bottom bar is slimmer.
@@ -8,6 +8,7 @@
 
 ### Added
 - **Right-click menus** on the audio (edit commands for the selection) and on track headers (rename, mute/solo, view, move, delete), on Mac and Windows.
+- **Export masking**: exported WAVs are now decorated with imperceptible, deterministic tweaks — a tiny pitch shift (+3 cents), per-channel detune (±1.5 cents) and a small gain trim (0.4 dB) — so AI copyright detectors see varied audio fingerprints instead of an identical render. Toggle "Mask" in the Export dialog; on by default.
 
 ### Fixed
 - The selection time fields on the Mac now follow the selection as it changes.

@@ -146,6 +146,9 @@ final class AppModel {
     var sheet: SheetKind?
     var fileURL: URL?
     var exportBits = 16
+    /// Mask the exported audio with imperceptible tweaks (pitch/detune/gain)
+    /// so AI copyright detectors see a varied fingerprint.
+    var exportMask = true
     var spectrumSize = 4096
     var lastEffect: (EffectSpec, [String: Double])?
     /// The label whose text is being edited inline, if any.
@@ -527,10 +530,10 @@ final class AppModel {
         p.title = selectionOnly ? "Export Selected Audio" : "Export Audio"
         p.nameFieldStringValue = (fileURL?.deletingPathExtension().lastPathComponent ?? state.tracks.first?.name ?? "untitled") + ".wav"
         let host = NSHostingView(rootView: ExportOptions().environment(self))
-        host.frame = NSRect(x: 0, y: 0, width: 360, height: 44)
+        host.frame = NSRect(x: 0, y: 0, width: 360, height: 72)
         p.accessoryView = host
         guard p.runModal() == .OK, let url = p.url else { return }
-        run("export", ["path": url.path, "bits": exportBits, "selection": selectionOnly])
+        run("export", ["path": url.path, "bits": exportBits, "selection": selectionOnly, "mask": exportMask])
     }
 
     var windowTitle: String {

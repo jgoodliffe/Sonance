@@ -565,7 +565,10 @@ impl Engine {
         let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
         mix(&src, a0, n, &mut l, &mut r);
         let stereo = src.tracks.iter().any(|t| t.nchannels == 2 || t.pan != 0.0);
-        let chans = if stereo { vec![l, r] } else { vec![l] };
+        let mut chans = if stereo { vec![l, r] } else { vec![l] };
+        if b(a, "mask").unwrap_or(false) {
+            io::mask_audio(&mut chans, p.rate, 3.0, 1.5, 0.4);
+        }
         io::export_wav(Path::new(&path), p.rate, &chans, bits)?;
         Ok(Value::Null)
     }

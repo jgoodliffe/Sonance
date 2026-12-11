@@ -18,7 +18,6 @@ for arg in "$@"; do
   esac
 done
 IDENTITY="${SONANCE_SIGN_IDENTITY:--}"
-export MACOSX_DEPLOYMENT_TARGET=14.0
 
 echo "==> Rust core"
 cp core/include/sonance.h app/Sources/CSonance/sonance.h
@@ -41,6 +40,9 @@ fi
 export SONANCE_RUST_LIB="$PWD/core/target/universal"
 
 echo "==> SwiftUI app"
+# Set only for the Swift build: with Rust 1.96 + Xcode 27, proc-macro dylibs
+# linked with a 14.0 deployment target fail to load in rustc (E0463).
+export MACOSX_DEPLOYMENT_TARGET=14.0
 (cd app && swift build -c release ${SWIFT_ARCHS[@]+"${SWIFT_ARCHS[@]}"})
 BIN="$(cd app && swift build -c release ${SWIFT_ARCHS[@]+"${SWIFT_ARCHS[@]}"} --show-bin-path)/Sonance"
 
