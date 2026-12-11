@@ -71,13 +71,23 @@ impl Clip {
     }
 }
 
-/// Audio copied out of one track: clips positioned relative to 0, plus the
-/// overall length of the copied region (which may include silence/gaps).
+/// A text label on a label track: a point (s0 == s1) or a region, in samples.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Label {
+    pub s0: i64,
+    pub s1: i64,
+    pub text: String,
+}
+
+/// Material copied out of one track: clips (or labels) positioned relative
+/// to 0, plus the overall length of the copied region (which may include gaps).
+/// `nchannels == 0` means it came from a label track.
 #[derive(Clone, Debug)]
 pub struct ClipSet {
     pub len: i64,
     pub nchannels: usize,
     pub clips: Vec<Clip>,
+    pub labels: Vec<Label>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -92,8 +102,10 @@ pub enum TrackView {
 pub struct Track {
     pub id: u64,
     pub name: String,
+    /// 1 = mono, 2 = stereo, 0 = label track.
     pub nchannels: usize,
     pub clips: Vec<Clip>,
+    pub labels: Vec<Label>,
     pub gain_db: f32,
     pub pan: f32,
     pub mute: bool,
@@ -109,6 +121,7 @@ impl Track {
             name: name.to_string(),
             nchannels,
             clips: vec![],
+            labels: vec![],
             gain_db: 0.0,
             pan: 0.0,
             mute: false,
@@ -118,6 +131,10 @@ impl Track {
         }
     }
 
+    pub fn is_label(&self) -> bool {
+        self.nchannels == 0
+    }
+
     pub fn start(&self) -> i64 {
         self.clips.iter().map(|c| c.start).min().unwrap_or(0)
     }
@@ -125,9 +142,15 @@ impl Track {
         self.clips.iter().map(|c| c.end()).max().unwrap_or(0)
     }
 
-    fn sort(&mut self) {
+    pub fn sort(&mut self) {
         self.clips.retain(|c| c.len() > 0);
         self.clips.sort_by_key(|c| c.start);
+        self.labels.sort_by_key(|l| (l.s0, l.s1));
+    }
+
+    /// End of the last label (label tracks have no clips).
+    pub fn labels_end(&self) -> i64 {
+        self.labels.iter().map(|l| l.s1).max().unwrap_or(0)
     }
 
     /// Remove `[a, b)` and close the gap (later audio shifts left).
@@ -154,6 +177,24 @@ impl Track {
             }
         }
         self.clips = out;
+        let mut labels = vec![];
+        for mut l in self.labels.drain(..) {
+            let point = l.s0 == l.s1;
+            if l.s1 <= a && !(point && l.s0 > a) {
+                labels.push(l);
+            } else if l.s0 >= b {
+                l.s0 -= d;
+                l.s1 -= d;
+                labels.push(l);
+            } else if l.s0 >= a && l.s1 <= b && !(point && l.s0 == a) {
+                // wholly inside the deleted region: removed
+            } else {
+                l.s0 = if l.s0 < a { l.s0 } else { a };
+                l.s1 = if l.s1 > b { l.s1 - d } else { a.max(l.s0) };
+                labels.push(l);
+            }
+        }
+        self.labels = labels;
         self.sort();
     }
 
@@ -169,12 +210,14 @@ impl Track {
             }
         }
         self.clips = out;
+        self.labels.retain(|l| !(l.s0 >= a && l.s1 <= b && l.s1 > l.s0) && !(l.s0 == l.s1 && l.s0 > a && l.s0 < b));
         self.sort();
     }
 
-    /// Keep only audio inside `[a, b)`, in place.
+    /// Keep only audio (and labels) inside `[a, b)`, in place.
     pub fn trim(&mut self, a: i64, b: i64) {
         self.clips = self.clips.iter().filter_map(|c| c.slice(a, b)).collect();
+        self.labels = self.labels.iter().filter_map(|l| clamp_label(l, a, b)).collect();
         self.sort();
     }
 
@@ -225,6 +268,16 @@ impl Track {
                 .filter_map(|c| c.slice(a, b))
                 .map(|c| c.shifted(-a))
                 .collect(),
+            labels: self
+                .labels
+                .iter()
+                .filter_map(|l| clamp_label(l, a, b))
+                .map(|mut l| {
+                    l.s0 -= a;
+                    l.s1 -= a;
+                    l
+                })
+                .collect(),
         }
     }
 
@@ -233,6 +286,19 @@ impl Track {
     pub fn insert(&mut self, at: i64, set: &ClipSet) {
         let len = set.len;
         if len <= 0 {
+            return;
+        }
+        for l in self.labels.iter_mut() {
+            if l.s0 >= at && !(l.s0 == at && l.s1 == at && at > 0) {
+                l.s0 += len;
+                l.s1 += len;
+            } else if l.s1 > at {
+                l.s1 += len;
+            }
+        }
+        if self.is_label() {
+            self.labels.extend(set.labels.iter().map(|l| Label { s0: l.s0 + at, s1: l.s1 + at, text: l.text.clone() }));
+            self.sort();
             return;
         }
         let incoming: Vec<Clip> =
@@ -301,7 +367,7 @@ impl Track {
     pub fn replace(&mut self, a: i64, b: i64, data: Vec<Vec<f32>>) {
         self.delete(a, b);
         let len = data.first().map(|d| d.len()).unwrap_or(0) as i64;
-        let set = ClipSet { len, nchannels: data.len(), clips: vec![Clip::new(0, data)] };
+        let set = ClipSet { len, nchannels: data.len(), clips: vec![Clip::new(0, data)], labels: vec![] };
         self.insert(a, &set);
     }
 
@@ -324,6 +390,14 @@ impl Track {
         }
         p
     }
+}
+
+fn clamp_label(l: &Label, a: i64, b: i64) -> Option<Label> {
+    let point = l.s0 == l.s1;
+    if (point && (l.s0 < a || l.s0 > b)) || (!point && (l.s1 <= a || l.s0 >= b)) {
+        return None;
+    }
+    Some(Label { s0: l.s0.max(a), s1: l.s1.min(b), text: l.text.clone() })
 }
 
 #[derive(Clone, Debug)]
@@ -352,6 +426,10 @@ impl Project {
         (self.to_samples(self.sel0), self.to_samples(self.sel1))
     }
     pub fn end_samples(&self) -> i64 {
+        self.tracks.iter().map(|t| t.end().max(t.labels_end())).max().unwrap_or(0)
+    }
+    /// End of audio only (what playback and export use).
+    pub fn audio_end(&self) -> i64 {
         self.tracks.iter().map(|t| t.end()).max().unwrap_or(0)
     }
     pub fn duration(&self) -> f64 {
@@ -374,6 +452,12 @@ impl Project {
     }
     pub fn has_selected(&self) -> bool {
         self.tracks.iter().any(|t| t.selected)
+    }
+    pub fn selected_audio_mut(&mut self) -> impl Iterator<Item = &mut Track> {
+        self.tracks.iter_mut().filter(|t| t.selected && !t.is_label())
+    }
+    pub fn has_selected_audio(&self) -> bool {
+        self.tracks.iter().any(|t| t.selected && !t.is_label())
     }
     pub fn unique_name(&self, base: &str) -> String {
         if !self.tracks.iter().any(|t| t.name == base) {
@@ -424,6 +508,24 @@ mod tests {
         t.join(0, 8);
         assert_eq!(t.clips.len(), 1);
         assert_eq!(flat(&t), vec![0., 1., 2., 0., 0., 5., 6., 7.]);
+    }
+
+    fn lab(s0: i64, s1: i64) -> Label {
+        Label { s0, s1, text: String::new() }
+    }
+
+    #[test]
+    fn labels_follow_edits() {
+        let mut t = Track::new(1, "L", 0);
+        t.labels = vec![lab(1, 1), lab(3, 4), lab(6, 9), lab(12, 12)];
+        t.delete(2, 5); // removes [3,4], shifts later ones by 3
+        assert_eq!(t.labels, vec![lab(1, 1), lab(3, 6), lab(9, 9)]);
+        let set = t.copy(0, 4);
+        assert_eq!(set.labels, vec![lab(1, 1), lab(3, 4)]);
+        t.insert(0, &set); // shifts everything by 4, adds copies
+        assert_eq!(t.labels, vec![lab(1, 1), lab(3, 4), lab(5, 5), lab(7, 10), lab(13, 13)]);
+        t.trim(4, 8);
+        assert_eq!(t.labels, vec![lab(5, 5), lab(7, 8)]);
     }
 
     #[test]

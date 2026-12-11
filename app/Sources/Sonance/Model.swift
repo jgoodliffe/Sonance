@@ -20,7 +20,22 @@ struct TrackState: Codable, Identifiable, Hashable {
     var solo: Bool
     var selected: Bool
     var view: String
+    var kind: String
+    var labels: [LabelState]
     var clips: [ClipState]
+    var isLabel: Bool { kind == "label" }
+}
+
+struct LabelState: Codable, Hashable {
+    var t0: Double
+    var t1: Double
+    var text: String
+}
+
+/// Identifies one label: its track and its index in that track's sorted list.
+struct LabelRef: Equatable {
+    var track: UInt64
+    var index: Int
 }
 
 struct ProjectState: Codable {
@@ -133,11 +148,16 @@ final class AppModel {
     var exportBits = 16
     var spectrumSize = 4096
     var lastEffect: (EffectSpec, [String: Double])?
+    /// The label whose text is being edited inline, if any.
+    var editingLabel: LabelRef?
+    /// The label last clicked (target of Delete Label), if any.
+    var activeLabel: LabelRef?
 
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var monitors: [Any] = []
 
     static let defaultTrackHeight: CGFloat = 150
+    static let labelTrackHeight: CGFloat = 64
     static let tcpWidth: CGFloat = 176
     static let vrulerWidth: CGFloat = 36
 
@@ -177,7 +197,9 @@ final class AppModel {
     var visibleSeconds: Double { Double(laneWidth) / pxPerSec }
 
     func height(of id: UInt64) -> CGFloat {
-        collapsed.contains(id) ? 44 : (heights[id] ?? Self.defaultTrackHeight)
+        if let h = heights[id] { return collapsed.contains(id) ? 44 : h }
+        if state.tracks.first(where: { $0.id == id })?.isLabel == true { return Self.labelTrackHeight }
+        return collapsed.contains(id) ? 44 : Self.defaultTrackHeight
     }
 
     // MARK: Transport
@@ -518,11 +540,16 @@ final class AppModel {
     // MARK: Keyboard and scroll wheel
 
     private func installMonitors() {
+        // Local event monitors always run on the main thread.
         let key = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { ev in
-            MainActor.assumeIsolated { AppModel.shared.handleKey(ev) ? nil : ev }
+            nonisolated(unsafe) let ev = ev
+            let handled = MainActor.assumeIsolated { AppModel.shared.handleKey(ev) }
+            return handled ? nil : ev
         }
         let wheel = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { ev in
-            MainActor.assumeIsolated { AppModel.shared.handleWheel(ev) ? nil : ev }
+            nonisolated(unsafe) let ev = ev
+            let handled = MainActor.assumeIsolated { AppModel.shared.handleWheel(ev) }
+            return handled ? nil : ev
         }
         monitors = [key as Any, wheel as Any]
     }
@@ -535,7 +562,9 @@ final class AppModel {
         let shift = ev.modifierFlags.contains(.shift)
         switch ev.keyCode {
         case 49: togglePlay(loopOverride: shift ? true : nil); return true // space
-        case 51, 117: edit("delete"); return true // backspace / forward delete
+        case 51, 117: // backspace / forward delete
+            if let l = activeLabel, label(l) != nil { deleteLabel(l) } else { edit("delete") }
+            return true
         case 115: skipToStart(); return true // home
         case 119: skipToEnd(); return true // end
         case 123: moveCursor(by: -max(1 / pxPerSec * 5, 0.0001), extend: false); return true // left

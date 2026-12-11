@@ -31,11 +31,18 @@ struct SonanceApp: App {
         }
         .defaultSize(width: 1280, height: 780)
         .commands { AppCommands(model: model) }
+
+        Window("Sonance Manual", id: "help") {
+            HelpView()
+        }
+        .defaultSize(width: 920, height: 700)
+        .windowResizability(.contentMinSize)
     }
 }
 
 struct AppCommands: Commands {
     let model: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     private func effects(_ category: String) -> [(String, [EffectSpec])] {
         var groups: [(String, [EffectSpec])] = []
@@ -60,10 +67,25 @@ struct AppCommands: Commands {
             Divider()
             Button("Export Audio…") { model.export(selectionOnly: false) }.keyboardShortcut("e", modifiers: [.command, .shift])
             Button("Export Selected Audio…") { model.export(selectionOnly: true) }
+            Button("Export Multiple…") { model.exportMultiple() }.keyboardShortcut("l", modifiers: [.command, .shift])
+            Button("Export Labels…") { model.exportLabelsDialog() }
             Divider()
             Button("Import Audio…") { model.importDialog() }.keyboardShortcut("i", modifiers: [.command, .shift])
+            Button("Import Labels…") { model.importLabelsDialog() }
         }
         CommandGroup(replacing: .saveItem) {}
+
+        CommandGroup(replacing: .appInfo) {
+            Button("About Sonance") { AboutPanel.show() }
+        }
+        CommandGroup(replacing: .help) {
+            Button("Sonance Manual") { openWindow(id: "help") }.keyboardShortcut("?", modifiers: .command)
+            Button("Keyboard Shortcuts") { HelpModel.shared.jump(to: "keyboard-shortcuts"); openWindow(id: "help") }
+            Button("Getting Started") { HelpModel.shared.jump(to: "getting-started"); openWindow(id: "help") }
+            Divider()
+            Button("Sonance on GitHub") { NSWorkspace.shared.open(Links.repo) }
+            Button("Report a Problem…") { NSWorkspace.shared.open(Links.issues) }
+        }
 
         // Edit
         CommandGroup(replacing: .undoRedo) {
@@ -89,6 +111,15 @@ struct AppCommands: Commands {
                 Button("Split") { model.edit("split") }.keyboardShortcut("i")
                 Button("Split New") { model.edit("split_new") }.keyboardShortcut("i", modifiers: [.command, .option])
                 Button("Join") { model.edit("join") }.keyboardShortcut("j")
+            }
+            Menu("Labels") {
+                Button("Add Label at Selection") { model.addLabelAtSelection() }.keyboardShortcut("b")
+                Button("Add Label at Playback Position") { model.addLabelAtPlayhead() }.keyboardShortcut(".")
+                Button("Delete Label") { if let l = model.activeLabel { model.deleteLabel(l) } }
+                    .disabled(model.activeLabel == nil)
+                Divider()
+                Button("Previous Label") { model.jumpToLabel(forward: false) }.keyboardShortcut(.leftArrow, modifiers: .option)
+                Button("Next Label") { model.jumpToLabel(forward: true) }.keyboardShortcut(.rightArrow, modifiers: .option)
             }
             Divider()
             Button("Select All") { model.edit("select_all", textSelector: #selector(NSText.selectAll(_:))) }.keyboardShortcut("a")
@@ -127,6 +158,7 @@ struct AppCommands: Commands {
             Menu("Add New") {
                 Button("Mono Track") { model.run("add_track", ["channels": 1]) }.keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("Stereo Track") { model.run("add_track", ["channels": 2]) }
+                Button("Label Track") { model.run("add_track", ["kind": "label"]) }
             }
             Divider()
             Button("Mix and Render to New Track") { model.run("mix_and_render") }

@@ -18,5 +18,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Sonance"
 cp app/Resources/Info.plist "$APP/Contents/Info.plist"
+cp app/Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp docs/MANUAL.md "$APP/Contents/Resources/MANUAL.md"
 codesign --force --sign - "$APP" >/dev/null 2>&1 || true
 echo "Built $APP"

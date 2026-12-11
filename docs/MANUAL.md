@@ -1,0 +1,527 @@
+# Sonance Manual
+
+![Sonance](images/logo-mark.png)
+
+Sonance is a free, open-source audio editor. You can record, cut, arrange, label, process and export audio with it. If you have used a classic multitrack waveform editor, you already know how most of it works: the same layout, the same menus and the same keyboard shortcuts.
+
+This manual covers version 0.2. Help ▸ Sonance Manual (<kbd>⌘?</kbd>) opens it inside the app, and you can search it from the search field in that window's toolbar.
+
+---
+
+## Getting Started
+
+### Installing
+
+Sonance runs on macOS 14 (Sonoma) or later, on Apple silicon or Intel.
+
+There is no signed download yet, so you build it from source. You need Xcode 15 or later (or its command-line tools) and Rust from [rustup.rs](https://rustup.rs). Then run:
+
+```
+git clone https://github.com/jgoodliffe/Sonance.git
+cd Sonance
+./build.sh
+open build/Sonance.app
+```
+
+Drag `build/Sonance.app` to your Applications folder if you want to keep it. The build is signed only for your own Mac, so the first time you open a copy on another Mac, Control-click it and choose **Open**.
+
+### Your first edit
+
+1. **Bring in some audio.** Drag an audio file onto the window, or choose **File ▸ Import Audio…** (<kbd>⇧⌘I</kbd>). You can also press <kbd>R</kbd> to record from your microphone.
+2. **Listen.** Press <kbd>Space</kbd> to play from the cursor and <kbd>Space</kbd> again to stop.
+3. **Select.** Drag across the waveform to select part of it. The selected region turns white.
+4. **Edit.** Press <kbd>⌘X</kbd> to cut the selection, or choose an effect from the **Effect** menu.
+5. **Undo freely.** <kbd>⌘Z</kbd> undoes, <kbd>⇧⌘Z</kbd> redoes, and nothing is ever lost until you close the project.
+6. **Export.** Choose **File ▸ Export Audio…** (<kbd>⇧⌘E</kbd>) to write a WAV file, or **File ▸ Save Project** (<kbd>⌘S</kbd>) to keep everything editable.
+
+> Effects act on the **selection**. If an effect says no audio is selected, press <kbd>⌘A</kbd> to select everything and try again.
+
+---
+
+## The Main Window
+
+From top to bottom:
+
+| Area | What it does |
+|---|---|
+| **Toolbar** | Transport buttons (Pause, Play, Stop, Skip to Start, Skip to End, Record, Loop), edit buttons (Cut, Copy, Paste, Trim, Silence), Undo/Redo, Zoom, and the recording (microphone) and playback (speaker) level meters. |
+| **Timeline** | The time ruler. Click it to start playback from that point. The selection is shaded and the playback position is a green triangle. |
+| **Tracks** | One row per track. On the left is the **track control panel**, then a small amplitude scale, then the audio itself. |
+| **Horizontal scroll bar** | Scrolls through the project when you are zoomed in. |
+| **Selection toolbar** | Project rate, exact selection times you can type into, and the current audio position. |
+| **Status bar** | What Sonance is doing (Playing, Recording, Stopped) and the actual project rate. |
+
+### Track control panel
+
+Each audio track has:
+
+- **✕** closes (removes) the track.
+- **The track name**, which opens the track menu: rename, move up/down/top/bottom, switch between **Waveform** and **Spectrogram** view, and Make Mono / Make Stereo.
+- **Mute** silences the track. **Solo** plays only soloed tracks.
+- **Gain** slider (−36 to +36 dB) and **Pan** slider (left to right). Double-click a slider to reset it.
+- Format information (mono/stereo, sample rate).
+- **Collapse/expand** button (the chevron) to make the track short.
+
+Click an empty part of the panel to select the track. <kbd>⇧</kbd>-click adds tracks to the selection and <kbd>⌘</kbd>-click toggles one track. Drag the thick line under a track to change its height.
+
+Label tracks have a simpler panel: a count of labels and an **Add Label** button. See [Labels](#labels).
+
+### Level meters
+
+The two meters in the toolbar show the recording input (microphone icon) and the playback output (speaker icon), left channel above right. A thin line holds each recent peak. Red near the right edge means you are close to clipping.
+
+---
+
+## Selecting Audio
+
+Almost everything in Sonance acts on the selection: a time range together with one or more selected tracks.
+
+| To select… | Do this |
+|---|---|
+| A region | Drag across a track. Drag up or down to include more tracks. |
+| A point (place the cursor) | Click once. The cursor is a thin black line. |
+| More or less | <kbd>⇧</kbd>-click or <kbd>⇧</kbd>-drag to extend the nearest edge. You can also drag either edge of an existing selection. |
+| A whole clip | Double-click it. |
+| Everything | <kbd>⌘A</kbd> (Edit ▸ Select All). |
+| Nothing | <kbd>⇧⌘A</kbd> (Edit ▸ Select None), or <kbd>Esc</kbd> to collapse the selection to its start. |
+| Start of project to cursor | <kbd>⇧J</kbd>. <kbd>J</kbd> alone moves the cursor to the start. |
+| Cursor to end of project | <kbd>⇧K</kbd>. <kbd>K</kbd> alone moves the cursor to the end. |
+| Add/remove one track | <kbd>⌘</kbd>-click in the track. |
+| A label's region | Click the label. See [Labels](#labels). |
+
+For exact times, type into the **Selection** fields in the bottom toolbar. The menu beside them switches between *Start and End* and *Start and Length*. Times are hours:minutes:seconds; you can also type plain seconds such as `12.5`.
+
+The left and right arrow keys move the cursor. <kbd>⇧→</kbd> extends the selection to the right.
+
+---
+
+## Playing and Recording
+
+| Action | Key | Notes |
+|---|---|---|
+| Play / Stop | <kbd>Space</kbd> or <kbd>X</kbd> | Plays the selection if there is one, otherwise from the cursor to the end. |
+| Loop Play | <kbd>⇧Space</kbd> | Loops the selection until you stop. |
+| Toggle Loop | <kbd>L</kbd> | Turns looping on or off for every Play (the loop button in the toolbar). |
+| Pause / Resume | <kbd>P</kbd> | |
+| Record | <kbd>R</kbd> | Press again, or Space, to stop. |
+| Skip to Start | <kbd>Home</kbd> | |
+| Skip to End | <kbd>End</kbd> | |
+| Stop | <kbd>Esc</kbd> | |
+
+Clicking the timeline starts playback from where you click. While playing, the view follows the green playback line, scrolling a page at a time.
+
+### Recording
+
+Press <kbd>R</kbd> or the red Record button. Sonance records from the system's default input device onto a **new track** that starts at the cursor. Your existing tracks play while you record, so you can overdub. Stop recording with <kbd>R</kbd>, <kbd>Space</kbd> or the Stop button.
+
+The first time you record, macOS asks for permission to use the microphone. If you said no, turn it on in **System Settings ▸ Privacy & Security ▸ Microphone**.
+
+Recordings are converted to the project rate. Mono and stereo inputs are kept as they are; inputs with more channels are recorded as stereo.
+
+Sonance uses the default input and output devices set in **System Settings ▸ Sound**. There is no device picker yet.
+
+---
+
+## Editing
+
+The edit commands act on the selected time range in the selected tracks. They are in the **Edit** menu and most have toolbar buttons.
+
+| Command | Key | What happens |
+|---|---|---|
+| Cut | <kbd>⌘X</kbd> | Removes the selection to the clipboard and closes the gap. |
+| Delete | <kbd>⌘K</kbd>, <kbd>Delete</kbd> | Removes the selection and closes the gap. |
+| Copy | <kbd>⌘C</kbd> | Copies the selection to the clipboard. |
+| Paste | <kbd>⌘V</kbd> | Inserts the clipboard at the cursor, or replaces the selection. Later audio moves right to make room. If the clipboard holds more tracks than are selected, the extra ones become new tracks. |
+| Duplicate | <kbd>⌘D</kbd> | Copies the selection to a new track at the same time position. |
+| Split Cut | <kbd>⌥⌘X</kbd> | Cuts but leaves a gap instead of closing it. |
+| Split Delete | <kbd>⌥⌘K</kbd> | Deletes but leaves a gap. |
+| Silence Audio | <kbd>⌘L</kbd> | Replaces the selection with silence. |
+| Trim Audio | <kbd>⌘T</kbd> | Keeps only the selection in each selected track and removes everything else. The audio stays where it was in time. |
+
+Sonance's clipboard is internal. You can copy and paste between tracks and projects in the same session, but not to other apps; use Export for that. If you paste into a project with a different sample rate, the audio is converted.
+
+When a text field has focus (a label, a time field, a dialog), Cut/Copy/Paste/Select All work on the text instead.
+
+---
+
+## Clips
+
+A track holds one or more **clips**: continuous pieces of audio. Each clip has a coloured header strip along its top. Imported files, recordings and generated audio each start as one clip.
+
+| Command | Key | What happens |
+|---|---|---|
+| Split | <kbd>⌘I</kbd> | Splits clips at the cursor, or at both edges of the selection. |
+| Split New | <kbd>⌥⌘I</kbd> | Moves the selection to a new track, leaving a gap behind. |
+| Join | <kbd>⌘J</kbd> | Joins the clips in the selection into one, filling any gaps with silence. |
+
+These are in **Edit ▸ Audio Clips**.
+
+### Moving clips
+
+**Drag a clip by its header** (the strip along the top) to move it in time. The pointer becomes an open hand over a header.
+
+- Drag left or right to move the clip earlier or later.
+- Drag up or down onto another audio track to move the clip there. A mono clip dropped on a stereo track is copied to both channels; a stereo clip dropped on a mono track is mixed down.
+- Clips never overlap. Within a track, a clip stops when it meets its neighbour. Moving onto another track only works where there is room.
+- The whole drag is one undo step: **Undo Moved clip**.
+
+To move part of a clip, split it first (<kbd>⌘I</kbd>), then drag the piece.
+
+---
+
+## Labels
+
+Labels mark points or regions in time with text: song titles, chapter markers, "fix this", or the parts of a long recording you want to export separately. They live on **label tracks**.
+
+### Adding labels
+
+| To add… | Do this |
+|---|---|
+| A label at the selection | **Edit ▸ Labels ▸ Add Label at Selection** (<kbd>⌘B</kbd>). A region selection makes a region label; a cursor makes a point label. |
+| A label while listening | **Edit ▸ Labels ▸ Add Label at Playback Position** (<kbd>⌘.</kbd>) drops a point label where playback is. |
+| An empty label track | **Tracks ▸ Add New ▸ Label Track**. |
+
+If the project has no label track yet, Sonance creates one. If you have several, the new label goes on the selected label track (or the first one).
+
+After adding a label, type its text straight away. Press <kbd>Return</kbd> to finish, or <kbd>Esc</kbd> to leave the text as it was.
+
+### Working with labels
+
+- **Click a label's tag** (the yellow box with the text) to select the label's time range. The selection covers every track, so you can then cut, copy, apply an effect or export just that part. The clicked label turns a deeper yellow.
+- **Click the tag again**, or **double-click** it, to edit its text.
+- **Drag the tag** to move the whole label.
+- **Drag a label's left or right edge** (the vertical lines) to change where it starts or ends. Dragging the left edge of a point label stretches it into a region.
+- **Previous Label / Next Label** (<kbd>⌥←</kbd> / <kbd>⌥→</kbd>) select the label before or after the cursor.
+- To **delete a label**, click its tag and press <kbd>Delete</kbd>, or choose **Edit ▸ Labels ▸ Delete Label**. Only the label goes; the audio under it is untouched.
+
+### Labels follow your edits
+
+When the label track is part of the selection, edits keep labels in step with the audio:
+
+- Cutting or deleting time removes labels that were entirely inside it, shortens labels that overlapped it, and moves later labels earlier.
+- Pasting or inserting time moves later labels later.
+- Copying a range that includes a label track copies its labels too, so they paste along with the audio.
+- Trim keeps only the labels inside the selection.
+
+If the label track is **not** selected, its labels stay where they are. Select All (<kbd>⌘A</kbd>) includes label tracks.
+
+Label tracks are ignored by playback, effects, Mix and Render, and audio export.
+
+### Label files
+
+**File ▸ Export Labels…** writes every label to a plain text file with one label per line: start time, a tab, end time, a tab, then the text. Times are in seconds. **File ▸ Import Labels…** reads the same format into a new label track. Most audio editors read and write this format.
+
+---
+
+## Tracks
+
+| Command | Where | Notes |
+|---|---|---|
+| New mono track | Tracks ▸ Add New ▸ Mono Track (<kbd>⇧⌘N</kbd>) | |
+| New stereo track | Tracks ▸ Add New ▸ Stereo Track | |
+| New label track | Tracks ▸ Add New ▸ Label Track | |
+| Remove tracks | Tracks ▸ Remove Tracks, or ✕ on the track | Removes the selected tracks. |
+| Mix and Render to New Track | Tracks menu | Mixes the selected tracks (with their gain, pan, mute and solo) into one new track. |
+| Stereo to Mono | Tracks menu | Mixes each selected stereo track down to mono. |
+| Mono to Stereo | Tracks menu | Copies each selected mono track to both channels. |
+| Mute All / Unmute All | <kbd>⌘U</kbd> / <kbd>⇧⌘U</kbd> | |
+| Move, rename, change view | Track menu (click the track name) | |
+| Collapse / expand all | View menu (<kbd>⇧⌘C</kbd> / <kbd>⇧⌘X</kbd>) | |
+
+### Gain, pan, mute and solo
+
+These change how a track **plays and mixes**. They do not change the audio data, and changing them does not add undo steps. Mix and Render, Export and Export Multiple use them. To change the audio itself, use Effect ▸ Amplify.
+
+Solo wins over mute: when any track is soloed, only soloed tracks are heard.
+
+### Spectrogram view
+
+Choose **Spectrogram** from the track menu to see frequency against time, from 0 Hz at the bottom to half the sample rate at the top. Brighter colours are louder. Editing and selecting work the same as in Waveform view.
+
+---
+
+## Zooming and Scrolling
+
+| Action | Key or gesture |
+|---|---|
+| Zoom In | <kbd>⌘1</kbd> |
+| Zoom Normal | <kbd>⌘2</kbd> |
+| Zoom Out | <kbd>⌘3</kbd> |
+| Zoom to Selection | <kbd>⌘E</kbd> |
+| Fit to Width | <kbd>⌘F</kbd> |
+| Zoom around the pointer | <kbd>⌘</kbd> or <kbd>Ctrl</kbd> + scroll |
+| Scroll left/right | Scroll horizontally on a trackpad, or <kbd>⇧</kbd> + scroll |
+| Scroll up/down through tracks | Scroll |
+
+Zoom in far enough and the waveform turns into a line joining individual samples.
+
+---
+
+## Generating Audio
+
+The **Generate** menu creates new audio. If audio is selected, the generated audio **replaces the selection** and takes its length. With only a cursor, it is **inserted** at the cursor, using the Duration you choose. If no track is selected, Sonance makes a new mono track for it.
+
+| Generator | Settings |
+|---|---|
+| **Chirp** | Waveform (sine, square, sawtooth, triangle), start and end frequency, start and end amplitude, linear or logarithmic sweep, duration. |
+| **Noise** | White, pink or Brownian noise; amplitude; duration. |
+| **Silence** | Duration. |
+| **Tone** | Waveform, frequency, amplitude, duration. |
+| **DTMF Tones** | Telephone keypad tones for the digits 0–9: amplitude, tone length and gap length. |
+
+---
+
+## Effects
+
+Effects change the **selected audio in the selected tracks**. Choose one from the **Effect** menu. If it has settings, a dialog opens:
+
+- **Preview** plays up to 6 seconds of the selection with the effect, without changing anything.
+- **Defaults** restores the factory settings.
+- **Apply** runs the effect. It can be undone.
+
+**Effect ▸ Repeat** (<kbd>⌘R</kbd>) runs the last effect again with the same settings, with no dialog.
+
+### Volume and Compression
+
+| Effect | What it does | Settings |
+|---|---|---|
+| **Amplify** | Makes the selection louder or quieter. The dialog suggests the gain that brings the loudest peak to 0 dB. | Amplification (dB) |
+| **Compressor** | Reduces the difference between loud and quiet parts. | Threshold, ratio, attack, release, make-up gain |
+| **Normalize** | Scales the audio so its peak is at the level you choose. | Peak level, remove DC offset, treat stereo channels independently |
+| **Noise Gate** | Turns down audio that falls below a threshold, such as background hiss between phrases. | Threshold, level reduction, attack, decay |
+
+### Fading
+
+| Effect | What it does |
+|---|---|
+| **Fade In** | Linear fade from silence over the selection. |
+| **Fade Out** | Linear fade to silence over the selection. |
+| **Studio Fade Out** | An equal-power fade that sounds smoother and more natural than a straight line, especially on music. |
+
+### Pitch and Tempo
+
+| Effect | What it does | Settings |
+|---|---|---|
+| **Change Speed and Pitch** | Plays the selection faster or slower, changing both tempo and pitch (like a tape machine). The selection gets shorter or longer. | Percent change (−90% to +400%) |
+
+### Special
+
+| Effect | What it does | Settings |
+|---|---|---|
+| **Reverse** | Plays the selection backwards. | |
+| **Invert** | Flips the waveform upside down (inverts the phase). | |
+| **Repeat** | Repeats the selection; later audio moves right. | Number of repeats to add |
+| **Truncate Silence** | Shortens silent passages. | Threshold, minimum silence length, length to shorten to |
+
+### EQ and Filters
+
+| Effect | What it does | Settings |
+|---|---|---|
+| **Bass and Treble** | Shelving EQ for lows and highs. | Bass, treble, volume (dB) |
+| **High-Pass Filter** | Removes frequencies below the cutoff, such as rumble. | Frequency, rolloff (6–48 dB per octave) |
+| **Low-Pass Filter** | Removes frequencies above the cutoff, such as hiss. | Frequency, rolloff |
+| **Notch Filter** | Removes a narrow band, such as mains hum at 50 or 60 Hz. | Frequency, Q (higher is narrower) |
+
+### Delay and Reverb
+
+| Effect | What it does | Settings |
+|---|---|---|
+| **Echo** | Repeating, decaying echoes. | Delay time, decay factor |
+| **Reverb** | Room reverberation. | Room size, damping, wet gain, dry gain |
+
+### Distortion and Modulation
+
+| Effect | What it does | Settings |
+|---|---|---|
+| **Distortion** | Overdrive and clipping. | Type (hard clip, soft clip, cubic), drive, output level |
+| **Tremolo** | Regular rise and fall in volume. | Speed (Hz), depth |
+| **Phaser** | Sweeping, swirling filter effect. | Stages, LFO speed, depth, feedback, dry/wet mix |
+
+---
+
+## Analysis
+
+The **Analyze** menu measures the selection without changing it.
+
+- **Plot Spectrum** shows the average frequency content of the selection on a logarithmic frequency scale. Choose a larger *Size* for finer frequency detail. Hover over the plot to read the frequency and level.
+- **Contrast / Measure Selection** reports, for each selected track, the peak level and RMS (average) level in dBFS, and the DC offset.
+- **Find Clipping** lists the places where the audio hits full scale (±1.0), which usually means it was distorted when recorded.
+
+---
+
+## Files and Projects
+
+### Importing audio
+
+**File ▸ Import Audio…** (<kbd>⇧⌘I</kbd>), or drag files onto the window. Each file becomes a new track starting at time zero.
+
+Sonance reads **WAV, AIFF, FLAC, MP3, Ogg Vorbis, and AAC/ALAC in .m4a or .mp4**. Files with more than two channels are mixed down to stereo.
+
+The first file imported into an empty project sets the project rate. Later files are converted to the project rate.
+
+### Projects
+
+A project (`.sonance` file) keeps everything: all tracks, clips and labels, track names, gain, pan, mute, solo and view, at full 32-bit float quality.
+
+- **File ▸ Save Project** (<kbd>⌘S</kbd>) and **Save Project As…** (<kbd>⇧⌘S</kbd>).
+- **File ▸ Open…** (<kbd>⌘O</kbd>) opens a project. Choosing an audio file instead imports it into the current project.
+- **File ▸ New** (<kbd>⌘N</kbd>) starts an empty project.
+
+The title bar shows **Edited** when there are unsaved changes, and Sonance asks before closing anything unsaved. Undo history is not saved in the project file.
+
+### Exporting audio
+
+**File ▸ Export Audio…** (<kbd>⇧⌘E</kbd>) mixes the whole project (using each track's gain, pan, mute and solo) into a WAV file. **Export Selected Audio…** exports only the selection.
+
+Choose the **Encoding** in the save dialog: 16-bit PCM (CD quality, most compatible), 24-bit PCM, or 32-bit float (no loss at all). The output is stereo if any track is stereo or panned, otherwise mono.
+
+### Export Multiple
+
+**File ▸ Export Multiple…** (<kbd>⇧⌘L</kbd>) splits the project into one WAV file per label. Use it to split a long recording into songs, chapters or takes.
+
+1. Add a label for each part you want, and type its name as the label text. Use region labels to choose exact start and end points. A point label runs to the next label, or the last one to the end of the project.
+2. Choose **File ▸ Export Multiple…**, pick a folder and an encoding, and click **Export**.
+
+Each file is named after its label's text. Characters that are not allowed in file names are replaced, labels with no text are named `untitled-01` and so on, and duplicate names get `-2`, `-3` added. Export Multiple uses the first label track that has labels.
+
+---
+
+## Undo and History
+
+Every change to the audio, tracks or labels can be undone, with up to 300 steps:
+
+- **Edit ▸ Undo** (<kbd>⌘Z</kbd>) and **Redo** (<kbd>⇧⌘Z</kbd>). The menu names the step, for example *Undo Applied effect: Echo*.
+- **Edit ▸ Undo History…** (<kbd>⇧⌘H</kbd>) lists every step. Click one to go straight back (or forward) to it.
+
+Selection changes, zooming, and changing gain, pan, mute or solo are not undo steps.
+
+---
+
+## Keyboard Shortcuts
+
+### Playback and recording
+
+| Key | Action |
+|---|---|
+| <kbd>Space</kbd> | Play / Stop |
+| <kbd>⇧Space</kbd> | Loop play |
+| <kbd>X</kbd> | Play / Stop |
+| <kbd>P</kbd> | Pause / Resume |
+| <kbd>R</kbd> | Record / Stop recording |
+| <kbd>L</kbd> | Toggle looping |
+| <kbd>Esc</kbd> | Stop; when stopped, collapse the selection to its start |
+
+### Cursor and selection
+
+| Key | Action |
+|---|---|
+| <kbd>←</kbd> / <kbd>→</kbd> | Move the cursor |
+| <kbd>⇧→</kbd> | Extend the selection right |
+| <kbd>Home</kbd> / <kbd>End</kbd> | Skip to start / end |
+| <kbd>J</kbd> / <kbd>K</kbd> | Cursor to start / end of project |
+| <kbd>⇧J</kbd> / <kbd>⇧K</kbd> | Select to start / end of project |
+| <kbd>⌘A</kbd> | Select all |
+| <kbd>⇧⌘A</kbd> | Select none |
+| <kbd>⌥←</kbd> / <kbd>⌥→</kbd> | Previous / next label |
+
+### Editing
+
+| Key | Action |
+|---|---|
+| <kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd> | Undo / Redo |
+| <kbd>⌘X</kbd> / <kbd>⌘C</kbd> / <kbd>⌘V</kbd> | Cut / Copy / Paste |
+| <kbd>⌘K</kbd> or <kbd>Delete</kbd> | Delete |
+| <kbd>⌥⌘X</kbd> / <kbd>⌥⌘K</kbd> | Split Cut / Split Delete |
+| <kbd>⌘D</kbd> | Duplicate |
+| <kbd>⌘L</kbd> | Silence Audio |
+| <kbd>⌘T</kbd> | Trim Audio |
+| <kbd>⌘I</kbd> | Split |
+| <kbd>⌥⌘I</kbd> | Split New |
+| <kbd>⌘J</kbd> | Join |
+| <kbd>⌘B</kbd> | Add label at selection |
+| <kbd>⌘.</kbd> | Add label at playback position |
+| <kbd>⌘R</kbd> | Repeat last effect |
+| <kbd>⇧⌘H</kbd> | Undo History |
+
+### View
+
+| Key | Action |
+|---|---|
+| <kbd>⌘1</kbd> / <kbd>⌘2</kbd> / <kbd>⌘3</kbd> | Zoom in / normal / out |
+| <kbd>⌘E</kbd> | Zoom to selection |
+| <kbd>⌘F</kbd> | Fit to width |
+| <kbd>⇧⌘C</kbd> / <kbd>⇧⌘X</kbd> | Collapse / expand all tracks |
+| <kbd>⌘</kbd> + scroll | Zoom around the pointer |
+| <kbd>⇧</kbd> + scroll | Scroll left / right |
+
+### Files and tracks
+
+| Key | Action |
+|---|---|
+| <kbd>⌘N</kbd> | New project |
+| <kbd>⌘O</kbd> | Open |
+| <kbd>⌘S</kbd> / <kbd>⇧⌘S</kbd> | Save / Save As |
+| <kbd>⇧⌘I</kbd> | Import audio |
+| <kbd>⇧⌘E</kbd> | Export audio |
+| <kbd>⇧⌘L</kbd> | Export Multiple |
+| <kbd>⇧⌘N</kbd> | New mono track |
+| <kbd>⌘U</kbd> / <kbd>⇧⌘U</kbd> | Mute all / Unmute all |
+| <kbd>⌘?</kbd> | This manual |
+
+### Mouse
+
+| Gesture | Action |
+|---|---|
+| Drag in a track | Select a region (drag up/down for more tracks) |
+| Click | Place the cursor |
+| <kbd>⇧</kbd>-click | Extend the selection |
+| <kbd>⌘</kbd>-click | Add or remove a track from the selection |
+| Drag a selection edge | Adjust the selection |
+| Double-click a clip | Select the clip |
+| Drag a clip header | Move the clip, including to another track |
+| Click / drag a label | Select / move the label |
+| Drag a label edge | Change the label's start or end |
+| Double-click a label | Edit its text |
+| Click the timeline | Play from there |
+| Drag the line under a track | Resize the track |
+
+---
+
+## Troubleshooting
+
+**No sound when I press Play.** Check the speaker meter. If it moves, check the output device in **System Settings ▸ Sound**. If it does not, check that the tracks are not muted, that another track is not soloed, and that the playback cursor is not past the end of the audio.
+
+**Recording is silent or the microphone meter doesn't move.** Allow microphone access in **System Settings ▸ Privacy & Security ▸ Microphone**, then quit and reopen Sonance. Check the input device and level in **System Settings ▸ Sound ▸ Input**.
+
+**An effect says "Select some audio".** Effects need a time range selected on at least one audio track. Press <kbd>⌘A</kbd> to select everything.
+
+**A file won't import.** Sonance can't read DRM-protected files (such as some purchased music), MIDI, or video-only files. Convert the file to WAV or FLAC first.
+
+**"Sonance can't be opened because Apple cannot check it."** The app is not notarized. Control-click it in Finder and choose **Open**, once.
+
+**Something went wrong.** Please [report a problem](https://github.com/jgoodliffe/Sonance/issues) (Help ▸ Report a Problem…) with what you did, what you expected and what happened.
+
+---
+
+## Not Yet Available
+
+Sonance is young. These are planned but not in this version:
+
+- Export to MP3, FLAC, Ogg and other compressed formats (WAV only for now).
+- Choosing audio input and output devices, and a Preferences window.
+- Envelope and Draw tools, and the Multi-tool.
+- Noise Reduction, Change Tempo and Change Pitch (separately), Equalization curves, Auto Duck.
+- Audio Unit, VST3 and LV2 plug-ins.
+- Spectral selection and editing.
+- Metadata (tags) editing.
+- A Windows version (the engine is ready for it; see [ARCHITECTURE.md](ARCHITECTURE.md)).
+
+---
+
+## About Sonance
+
+Sonance is free software under the GNU General Public License, version 3 or later. You can use, study, share and change it. The source code is at [github.com/jgoodliffe/Sonance](https://github.com/jgoodliffe/Sonance).
+
+It is built on these open-source libraries: cpal (audio input and output), Symphonia (decoding), hound (WAV writing), RustFFT and serde.
+
+Sonance is an independent project. It is not affiliated with or endorsed by the makers of any other audio editor.

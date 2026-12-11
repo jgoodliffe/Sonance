@@ -98,7 +98,7 @@ struct TracksArea: View {
         .overlay {
             if model.state.tracks.isEmpty && !model.recording {
                 VStack(spacing: 8) {
-                    Image(systemName: "waveform").font(.system(size: 40)).foregroundStyle(.tertiary)
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72).opacity(0.9)
                     Text("Drop audio files here, choose File ▸ Import Audio…, or press R to record.")
                         .foregroundStyle(.secondary)
                 }
@@ -118,6 +118,22 @@ struct LanesView: View {
     @State private var anchorIdx = 0
     @State private var lastRange: ClosedRange<Int>?
     @State private var resizing: (UInt64, CGFloat)?
+    /// What the current mouse drag is doing (decided on mouse-down).
+    @State private var mode: DragMode?
+    @State private var labelWasActive = false
+
+    enum DragMode {
+        case select
+        case none
+        /// Dragging a clip by its header. `grab` = offset (s) from the clip start.
+        case clip(track: UInt64, index: Int, grab: Double)
+        /// Dragging a label's left/right edge or the whole label by its tag.
+        case label(LabelRef, LabelLane.Part, grab: Double, length: Double)
+    }
+
+    private func trackTop(_ idx: Int) -> CGFloat {
+        model.state.tracks.prefix(idx).reduce(CGFloat(0)) { $0 + model.height(of: $1.id) }
+    }
 
     private func trackIndex(at y: CGFloat) -> Int {
         var acc: CGFloat = 0
@@ -134,9 +150,15 @@ struct LanesView: View {
         ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
                 ForEach(tracks) { t in
-                    TrackLane(track: t, width: laneWidth)
-                        .frame(width: laneWidth, height: model.height(of: t.id))
-                        .overlay(alignment: .bottom) { resizeHandle(t.id) }
+                    Group {
+                        if t.isLabel {
+                            LabelLane(track: t, width: laneWidth)
+                        } else {
+                            TrackLane(track: t, width: laneWidth)
+                        }
+                    }
+                    .frame(width: laneWidth, height: model.height(of: t.id))
+                    .overlay(alignment: .bottom) { resizeHandle(t.id) }
                 }
                 if model.recording {
                     RecordingLane(width: laneWidth).frame(width: laneWidth, height: AppModel.defaultTrackHeight)
@@ -150,7 +172,19 @@ struct LanesView: View {
         .clipped()
         .contentShape(Rectangle())
         .gesture(selectGesture)
-        .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { v in selectClip(at: v.location) })
+        .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { v in doubleClick(at: v.location) })
+        .onContinuousHover { phase in
+            guard case .active(let p) = phase, !model.state.tracks.isEmpty else { return }
+            let i = trackIndex(at: p.y), tr = model.state.tracks[i], y = p.y - trackTop(i)
+            if tr.isLabel, let (_, part) = LabelLane.hit(tr, x: p.x, y: y, model: model) {
+                (part == .tag ? NSCursor.openHand : NSCursor.resizeLeftRight).set()
+            } else if !tr.isLabel, !model.collapsed.contains(tr.id), y < 14,
+                      tr.clips.contains(where: { model.x(for: $0.start) <= p.x && p.x < model.x(for: $0.end) }) {
+                NSCursor.openHand.set()
+            } else {
+                NSCursor.iBeam.set()
+            }
+        }
     }
 
     private func resizeHandle(_ id: UInt64) -> some View {
@@ -173,6 +207,35 @@ struct LanesView: View {
                 let flags = NSEvent.modifierFlags
                 let idx = trackIndex(at: g.location.y)
                 let t = model.time(at: g.location.x)
+                if mode == nil { mode = beginDrag(g, flags: flags) }
+                switch mode {
+                case .clip(let tid, let ci, let grab):
+                    let target = model.state.tracks[idx]
+                    let to: UInt64? = (target.id != tid && !target.isLabel) ? target.id : nil
+                    let (nt, ni) = model.moveClip(track: tid, index: ci, start: max(0, t - grab), toTrack: to, commit: false)
+                    mode = .clip(track: nt, index: ni, grab: grab)
+                    return
+                case .label(let ref, let part, let grab, let length):
+                    guard let l = model.label(ref) else { return }
+                    var args: [String: Any] = ["track": ref.track, "index": ref.index, "commit": false]
+                    switch part {
+                    case .tag: args["t0"] = max(0, t - grab); args["t1"] = max(0, t - grab) + length
+                    case .leftEdge: args["t0"] = t; args["t1"] = l.t1 < t && length == 0 ? t : l.t1
+                    case .rightEdge: args["t0"] = l.t0; args["t1"] = t
+                    case .body: return
+                    }
+                    if let r = try? model.engine.commandObject("set_label", args),
+                       let i = (r["index"] as? NSNumber)?.intValue {
+                        model.refresh()
+                        let nr = LabelRef(track: ref.track, index: i)
+                        mode = .label(nr, part, grab: grab, length: length)
+                        model.activeLabel = nr
+                        if let nl = model.label(nr) { model.run("set_selection", ["t0": nl.t0, "t1": nl.t1]) }
+                    }
+                    return
+                case .none?: return
+                default: break
+                }
                 if anchorT == nil {
                     let s = model.state
                     let startT = model.time(at: g.startLocation.x)
@@ -207,10 +270,65 @@ struct LanesView: View {
                     model.run("select_tracks", ["ids": ids, "exclusive": true])
                 }
             }
-            .onEnded { _ in
+            .onEnded { g in
+                switch mode {
+                case .clip(let tid, let ci, _):
+                    // Record a single undo step for the whole drag.
+                    if let c = model.state.tracks.first(where: { $0.id == tid })?.clips[safe: ci] {
+                        model.moveClip(track: tid, index: ci, start: c.start, commit: true)
+                    }
+                case .label(let ref, let part, _, _):
+                    let moved = hypot(g.translation.width, g.translation.height) > 2
+                    if moved, let l = model.label(ref) {
+                        model.run("set_label", ["track": ref.track, "index": ref.index, "t0": l.t0, "t1": l.t1, "commit": true])
+                    } else if part == .tag && labelWasActive {
+                        model.editingLabel = ref
+                    }
+                default: break
+                }
+                mode = nil
                 anchorT = nil
                 lastRange = nil
             }
+    }
+
+    /// Decide what a drag starting at `g.startLocation` does.
+    private func beginDrag(_ g: DragGesture.Value, flags: NSEvent.ModifierFlags) -> DragMode {
+        let i = trackIndex(at: g.startLocation.y)
+        let tr = model.state.tracks[i]
+        let y = g.startLocation.y - trackTop(i)
+        let t = model.time(at: g.startLocation.x)
+        if model.editingLabel != nil { model.commitLabelEdit() }
+        let previouslyActive = model.activeLabel
+        model.activeLabel = nil
+        if tr.isLabel, !flags.contains(.shift), !flags.contains(.command),
+           let (li, part) = LabelLane.hit(tr, x: g.startLocation.x, y: y, model: model) {
+            let ref = LabelRef(track: tr.id, index: li)
+            let l = tr.labels[li]
+            model.selectLabel(ref)
+            model.activeLabel = ref
+            labelWasActive = previouslyActive == ref
+            return .label(ref, part, grab: t - l.t0, length: l.t1 - l.t0)
+        }
+        if !tr.isLabel, !model.collapsed.contains(tr.id), y < 14, !flags.contains(.shift), !flags.contains(.command),
+           let ci = tr.clips.firstIndex(where: { $0.start <= t && t < $0.end }) {
+            NSCursor.closedHand.set()
+            if !tr.selected { model.selectTrack(tr.id, extend: false, toggle: false) }
+            return .clip(track: tr.id, index: ci, grab: t - tr.clips[ci].start)
+        }
+        return .select
+    }
+
+    private func doubleClick(at p: CGPoint) {
+        guard !model.state.tracks.isEmpty else { return }
+        let i = trackIndex(at: p.y), tr = model.state.tracks[i]
+        if tr.isLabel {
+            if let (li, _) = LabelLane.hit(tr, x: p.x, y: p.y - trackTop(i), model: model) {
+                model.editingLabel = LabelRef(track: tr.id, index: li)
+            }
+            return
+        }
+        selectClip(at: p)
     }
 
     private func selectClip(at p: CGPoint) {
@@ -412,7 +530,10 @@ struct VRuler: View {
         Canvas { ctx, size in
             ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Theme.tcp))
             ctx.fill(Path(CGRect(x: size.width - 1, y: 0, width: 1, height: size.height)), with: .color(.black.opacity(0.2)))
-            guard !collapsed else { return }
+            guard !collapsed, channels > 0 else {
+                ctx.fill(Path(CGRect(x: 0, y: size.height - 3, width: size.width, height: 3)), with: .color(.black.opacity(0.35)))
+                return
+            }
             let h = size.height - 3
             let chH = (h - 14) / CGFloat(channels)
             for ch in 0..<channels {
@@ -454,6 +575,7 @@ struct TrackControlPanel: View {
                     Button("Move Track Down") { model.run("move_track", ["id": track.id, "to": "down"]) }
                     Button("Move Track to Top") { model.run("move_track", ["id": track.id, "to": "top"]) }
                     Button("Move Track to Bottom") { model.run("move_track", ["id": track.id, "to": "bottom"]) }
+                    if !track.isLabel {
                     Divider()
                     Picker("View", selection: Binding(get: { track.view }, set: { model.setTrack(track.id, ["view": $0]) })) {
                         Text("Waveform").tag("waveform")
@@ -471,12 +593,24 @@ struct TrackControlPanel: View {
                             model.run("make_stereo")
                         }
                     }
+                    }
                 } label: {
                     Text(track.name).font(.system(size: 11, weight: .medium)).lineLimit(1)
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize(horizontal: false, vertical: true)
             }
+            if track.isLabel {
+                Text("\(track.labels.count) label\(track.labels.count == 1 ? "" : "s")")
+                    .font(.system(size: 9)).foregroundStyle(.secondary)
+                Button("Add Label") {
+                    model.selectTrack(track.id, extend: false, toggle: false)
+                    model.addLabelAtSelection()
+                }
+                .controlSize(.mini)
+                .help("Add a label at the selection (⌘B)")
+                Spacer(minLength: 0)
+            } else {
             HStack(spacing: 4) {
                 PillToggle(title: "Mute", on: track.mute, color: .orange) { model.setTrack(track.id, ["mute": !track.mute]) }
                 PillToggle(title: "Solo", on: track.solo, color: .yellow) { model.setTrack(track.id, ["solo": !track.solo]) }
@@ -513,6 +647,7 @@ struct TrackControlPanel: View {
                 }
                 .buttonStyle(.borderless)
                 .help(collapsed ? "Expand" : "Collapse")
+            }
             }
         }
         .padding(.horizontal, 6)
@@ -554,4 +689,8 @@ struct PillToggle: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }

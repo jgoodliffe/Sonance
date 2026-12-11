@@ -1,7 +1,7 @@
 //! File I/O: audio import (WAV, AIFF, FLAC, MP3, Ogg Vorbis, M4A/AAC/ALAC),
 //! WAV export, and the native project format (.sonance).
 
-use crate::project::{Clip, Project, Track, TrackView};
+use crate::project::{Clip, Label, Project, Track, TrackView};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
@@ -140,6 +140,8 @@ struct TrackMeta {
     #[serde(default)]
     view: TrackView,
     clips: Vec<ClipMeta>,
+    #[serde(default)]
+    labels: Vec<Label>,
 }
 #[derive(Serialize, Deserialize)]
 struct ClipMeta {
@@ -164,6 +166,7 @@ pub fn save_project(path: &Path, p: &Project) -> Result<(), String> {
                 solo: t.solo,
                 view: t.view,
                 clips: t.clips.iter().map(|c| ClipMeta { start: c.start, len: c.len() as usize }).collect(),
+                labels: t.labels.clone(),
             })
             .collect(),
     };
@@ -209,6 +212,7 @@ pub fn load_project(path: &Path) -> Result<Project, String> {
         t.mute = tm.mute;
         t.solo = tm.solo;
         t.view = tm.view;
+        t.labels = tm.labels;
         for cm in tm.clips {
             let mut chans = vec![];
             for _ in 0..tm.nchannels {
@@ -223,4 +227,34 @@ pub fn load_project(path: &Path) -> Result<Project, String> {
         p.tracks.push(t);
     }
     Ok(p)
+}
+
+// ---------------------------------------------------------------------------
+// Label text files: "start<TAB>end<TAB>text" per line, times in seconds
+// (the de-facto standard format used by most audio editors).
+// ---------------------------------------------------------------------------
+
+pub fn export_labels(path: &Path, labels: &[(f64, f64, String)]) -> Result<(), String> {
+    let mut out = String::new();
+    for (a, b, t) in labels {
+        out.push_str(&format!("{a:.6}\t{b:.6}\t{t}\n"));
+    }
+    std::fs::write(path, out).map_err(|e| e.to_string())
+}
+
+pub fn import_labels(path: &Path) -> Result<Vec<(f64, f64, String)>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut out = vec![];
+    for line in text.lines() {
+        // Lines starting with '\' carry frequency ranges in some editors; skip them.
+        if line.trim().is_empty() || line.starts_with('\\') {
+            continue;
+        }
+        let mut parts = line.splitn(3, '\t');
+        let a: f64 = parts.next().and_then(|v| v.trim().parse().ok()).ok_or("Malformed label file")?;
+        let b: f64 = parts.next().and_then(|v| v.trim().parse().ok()).unwrap_or(a);
+        let t = parts.next().unwrap_or("").to_string();
+        out.push((a.min(b), a.max(b), t));
+    }
+    Ok(out)
 }

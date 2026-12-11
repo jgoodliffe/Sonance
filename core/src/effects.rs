@@ -191,7 +191,7 @@ pub fn apply(p: &mut Project, id: &str, args: &Value) -> Result<String, String> 
     if spec.category == "generate" {
         return generate(p, id, &a).map(|_| format!("Generated {}", spec.name.trim_end_matches('…')));
     }
-    if !p.has_selected() {
+    if !p.has_selected_audio() {
         return Err("Select some audio for the effect to act on.".into());
     }
     let (s0, s1) = p.sel_samples();
@@ -228,7 +228,7 @@ pub fn apply(p: &mut Project, id: &str, args: &Value) -> Result<String, String> 
     };
     if let Some(f) = whole {
         let mut new_end = s0;
-        for t in p.selected_mut() {
+        for t in p.selected_audio_mut() {
             let a0 = s0.max(t.start());
             let b0 = s1.min(t.end());
             if b0 <= a0 {
@@ -243,7 +243,7 @@ pub fn apply(p: &mut Project, id: &str, args: &Value) -> Result<String, String> 
         return Ok(format!("Applied effect: {name}"));
     }
 
-    let ids: Vec<u64> = p.tracks.iter().filter(|t| t.selected).map(|t| t.id).collect();
+    let ids: Vec<u64> = p.tracks.iter().filter(|t| t.selected && !t.is_label()).map(|t| t.id).collect();
     for tid in ids {
         let t = p.track_mut(tid).unwrap();
         in_place(t, id, &a, s0, s1, len, rate)?;
@@ -529,7 +529,7 @@ fn generate(p: &mut Project, id: &str, a: &Args) -> Result<(), String> {
         _ => return Err(format!("Unknown generator '{id}'")),
     };
     let len = mono.len() as i64;
-    if !p.has_selected() {
+    if !p.has_selected_audio() {
         let name = p.unique_name(match id {
             "tone" => "Tone",
             "chirp" => "Chirp",
@@ -539,7 +539,7 @@ fn generate(p: &mut Project, id: &str, a: &Args) -> Result<(), String> {
         });
         p.add_track(&name, 1).selected = true;
     }
-    for t in p.selected_mut() {
+    for t in p.selected_audio_mut() {
         let data = vec![mono.clone(); t.nchannels];
         if s1 > s0 {
             t.replace(s0, s1, data);

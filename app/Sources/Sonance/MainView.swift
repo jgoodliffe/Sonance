@@ -15,6 +15,11 @@ enum Theme {
     static let tcpSelected = Color(nsColor: .selectedContentBackgroundColor).opacity(0.18)
     static let playhead = Color(red: 0.10, green: 0.62, blue: 0.24)
     static let cursor = Color.black
+    static let labelLane = Color(red: 0.80, green: 0.80, blue: 0.83)
+    static let labelLaneSelected = Color(red: 0.86, green: 0.86, blue: 0.90)
+    static let labelLine = Color(red: 0.25, green: 0.25, blue: 0.30)
+    static let labelTag = Color(red: 1.0, green: 1.0, blue: 0.86)
+    static let labelTagSelected = Color(red: 1.0, green: 0.92, blue: 0.55)
 }
 
 struct MainView: View {

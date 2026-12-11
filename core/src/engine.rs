@@ -7,7 +7,7 @@ use crate::audio::{mix, AudioIo};
 use crate::dsp;
 use crate::effects;
 use crate::io;
-use crate::project::{Clip, ClipSet, Project, Track, TrackView};
+use crate::project::{Clip, ClipSet, Label, Project, Track, TrackView};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
@@ -122,8 +122,26 @@ impl Engine {
             "import" => self.import(&s(a, "path")?),
             "export" => self.export(a),
             "set_rate" => {
-                self.project.rate = u(a, "rate")? as u32;
-                self.push("Changed project rate");
+                // Convert all audio (and label/selection times stay the same in
+                // seconds) so the project sounds identical at the new rate.
+                let to = u(a, "rate")?.clamp(1000, 384_000) as u32;
+                let from = self.project.rate;
+                if to == from {
+                    return Ok(Value::Null);
+                }
+                let sc = |v: i64| (v as f64 * to as f64 / from as f64).round() as i64;
+                for t in self.project.tracks.iter_mut() {
+                    for c in t.clips.iter_mut() {
+                        let data = c.channels.iter().map(|ch| dsp::resample_rate(&ch.data, from, to)).collect();
+                        *c = Clip::new(sc(c.start), data);
+                    }
+                    for l in t.labels.iter_mut() {
+                        l.s0 = sc(l.s0);
+                        l.s1 = sc(l.s1);
+                    }
+                }
+                self.project.rate = to;
+                self.push(format!("Changed project rate to {to} Hz"));
                 Ok(Value::Null)
             }
 
@@ -222,13 +240,14 @@ impl Engine {
 
             // tracks
             "add_track" => {
-                let ch = u(a, "channels").unwrap_or(1).clamp(1, 2) as usize;
-                let name = self.project.unique_name(if ch == 2 { "Audio" } else { "Audio" });
+                let label = a.get("kind").and_then(|v| v.as_str()) == Some("label");
+                let ch = if label { 0 } else { u(a, "channels").unwrap_or(1).clamp(1, 2) as usize };
+                let name = self.project.unique_name(if label { "Labels" } else { "Audio" });
                 self.project.tracks.iter_mut().for_each(|t| t.selected = false);
                 let t = self.project.add_track(&name, ch);
                 t.selected = true;
                 let id = t.id;
-                self.push(format!("Added new {} track", if ch == 2 { "stereo" } else { "mono" }));
+                self.push(format!("Added new {} track", ["label", "mono", "stereo"][ch]));
                 Ok(json!({ "id": id }))
             }
             "remove_tracks" => {
@@ -286,6 +305,53 @@ impl Engine {
                 }
                 Ok(Value::Null)
             }
+
+            // labels
+            "add_label" => self.add_label(a),
+            "set_label" => self.set_label(a),
+            "remove_label" => {
+                let (tid, idx) = (u(a, "track")?, u(a, "index")? as usize);
+                let t = self.project.track_mut(tid).ok_or("No such track")?;
+                if idx < t.labels.len() {
+                    t.labels.remove(idx);
+                    self.push("Deleted label");
+                }
+                Ok(Value::Null)
+            }
+            "export_labels" => {
+                let r = self.project.rate as f64;
+                let labels: Vec<(f64, f64, String)> = self
+                    .project
+                    .tracks
+                    .iter()
+                    .filter(|t| t.is_label())
+                    .flat_map(|t| t.labels.iter().map(|l| (l.s0 as f64 / r, l.s1 as f64 / r, l.text.clone())))
+                    .collect();
+                if labels.is_empty() {
+                    return Err("There are no labels to export.".into());
+                }
+                io::export_labels(Path::new(&s(a, "path")?), &labels)?;
+                Ok(Value::Null)
+            }
+            "import_labels" => {
+                let path = s(a, "path")?;
+                let items = io::import_labels(Path::new(&path))?;
+                let stem = Path::new(&path).file_stem().and_then(|s| s.to_str()).unwrap_or("Labels").to_string();
+                let name = self.project.unique_name(&stem);
+                let rate = self.project.rate as f64;
+                let t = self.project.add_track(&name, 0);
+                t.labels = items
+                    .into_iter()
+                    .map(|(a, b, text)| Label { s0: (a * rate).round() as i64, s1: (b * rate).round() as i64, text })
+                    .collect();
+                t.sort();
+                self.push(format!("Imported labels from '{stem}'"));
+                Ok(Value::Null)
+            }
+            "export_multiple" => self.export_multiple(a),
+
+            // clips
+            "move_clip" => self.move_clip(a),
 
             // effects
             "effect" => {
@@ -357,13 +423,13 @@ impl Engine {
             })),
             "selection_peak" => {
                 let (a0, b0) = self.project.sel_samples();
-                let pk = self.project.tracks.iter().filter(|t| t.selected).map(|t| t.peak(a0, b0)).fold(0.0f32, f32::max);
+                let pk = self.project.tracks.iter().filter(|t| t.selected && !t.is_label()).map(|t| t.peak(a0, b0)).fold(0.0f32, f32::max);
                 Ok(json!({ "peak": pk }))
             }
             "spectrum" => {
                 let size = a.get("size").and_then(|v| v.as_u64()).unwrap_or(4096).clamp(128, 65536) as usize;
                 let (a0, b0) = self.project.sel_samples();
-                let tr: Vec<&Track> = self.project.tracks.iter().filter(|t| t.selected).collect();
+                let tr: Vec<&Track> = self.project.tracks.iter().filter(|t| t.selected && !t.is_label()).collect();
                 if tr.is_empty() || b0 <= a0 {
                     return Err("Select some audio to analyze.".into());
                 }
@@ -382,7 +448,7 @@ impl Engine {
             "measure" => {
                 let (a0, b0) = self.project.sel_samples();
                 let mut out = vec![];
-                for t in self.project.tracks.iter().filter(|t| t.selected) {
+                for t in self.project.tracks.iter().filter(|t| t.selected && !t.is_label()) {
                     let data = t.render(a0.max(t.start()), b0.min(t.end()));
                     let n: usize = data.iter().map(|c| c.len()).sum();
                     if n == 0 {
@@ -454,6 +520,8 @@ impl Engine {
                 "solo": t.solo,
                 "selected": t.selected,
                 "view": t.view,
+                "kind": if t.is_label() { "label" } else { "audio" },
+                "labels": t.labels.iter().map(|l| json!({"t0": l.s0 as f64 / r, "t1": l.s1 as f64 / r, "text": l.text})).collect::<Vec<_>>(),
                 "clips": t.clips.iter().map(|c| json!({"start": c.start as f64 / r, "end": c.end() as f64 / r})).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
         })
@@ -488,7 +556,7 @@ impl Engine {
             src.tracks.retain(|t| t.selected);
             p.sel_samples()
         } else {
-            (0, p.end_samples())
+            (0, p.audio_end())
         };
         if b0 <= a0 || src.tracks.is_empty() {
             return Err("There is no audio to export.".into());
@@ -564,37 +632,48 @@ impl Engine {
         }
         let mut sets = self.clipboard.clone();
         if self.clipboard_rate != self.project.rate {
-            let (from, to) = (self.clipboard_rate, self.project.rate);
+            let (from, to) = (self.clipboard_rate as f64, self.project.rate as f64);
+            let sc = |v: i64| (v as f64 * to / from).round() as i64;
             for s in sets.iter_mut() {
-                s.len = (s.len as f64 * to as f64 / from as f64).round() as i64;
+                s.len = sc(s.len);
                 for c in s.clips.iter_mut() {
-                    let data = c.channels.iter().map(|ch| dsp::resample_rate(&ch.data, from, to)).collect();
-                    *c = Clip::new((c.start as f64 * to as f64 / from as f64).round() as i64, data);
+                    let data =
+                        c.channels.iter().map(|ch| dsp::resample_rate(&ch.data, from as u32, to as u32)).collect();
+                    *c = Clip::new(sc(c.start), data);
+                }
+                for l in s.labels.iter_mut() {
+                    l.s0 = sc(l.s0);
+                    l.s1 = sc(l.s1);
                 }
             }
         }
         let (a, b) = self.project.sel_samples();
         let len = sets.iter().map(|s| s.len).max().unwrap_or(0);
-        let ids: Vec<u64> = self.project.tracks.iter().filter(|t| t.selected).map(|t| t.id).collect();
-        let mut si = 0;
-        for id in &ids {
-            let t = self.project.track_mut(*id).unwrap();
-            if b > a {
-                t.delete(a, b);
+        // Audio goes to selected audio tracks, labels to selected label tracks,
+        // in order; leftovers become new tracks.
+        for want_labels in [false, true] {
+            let kind_sets: Vec<&ClipSet> = sets.iter().filter(|s| (s.nchannels == 0) == want_labels).collect();
+            let ids: Vec<u64> =
+                self.project.tracks.iter().filter(|t| t.selected && t.is_label() == want_labels).map(|t| t.id).collect();
+            for (i, id) in ids.iter().enumerate() {
+                let t = self.project.track_mut(*id).unwrap();
+                if b > a {
+                    t.delete(a, b);
+                }
+                match kind_sets.get(i).or(kind_sets.last()) {
+                    Some(set) => t.insert(a, set),
+                    // Label tracks without labels to paste still make room.
+                    None if want_labels => t.insert(a, &ClipSet { len, nchannels: 0, clips: vec![], labels: vec![] }),
+                    None => {}
+                }
             }
-            t.insert(a, &sets[si.min(sets.len() - 1)]);
-            si += 1;
-        }
-        // Extra clipboard tracks (or no selected tracks) become new tracks.
-        while si < sets.len() {
-            let set = sets[si].clone();
-            let name = self.project.unique_name("Audio");
-            let t = self.project.add_track(&name, set.nchannels);
-            for c in &set.clips {
-                t.clips.push(c.clone().shifted(a));
+            for set in kind_sets.iter().skip(ids.len()) {
+                let name = self.project.unique_name(if want_labels { "Labels" } else { "Audio" });
+                let t = self.project.add_track(&name, set.nchannels);
+                t.clips = set.clips.iter().map(|c| c.clone().shifted(a)).collect();
+                t.labels = set.labels.iter().map(|l| Label { s0: l.s0 + a, s1: l.s1 + a, text: l.text.clone() }).collect();
+                t.selected = true;
             }
-            t.selected = true;
-            si += 1;
         }
         self.project.sel1 = self.project.to_secs(a + len);
         self.push("Pasted from the clipboard");
@@ -616,9 +695,155 @@ impl Engine {
         for (name, nch, set) in srcs {
             let t = self.project.add_track(&name, nch);
             t.clips = set.clips.into_iter().map(|c| c.shifted(a)).collect();
+            t.labels = set.labels.into_iter().map(|l| Label { s0: l.s0 + a, s1: l.s1 + a, text: l.text }).collect();
         }
         self.push(if remove { "Split to new track" } else { "Duplicated" });
         Ok(Value::Null)
+    }
+
+    /// Add a label at the selection to the first selected label track
+    /// (creating a label track if there is none). Returns {track, index}.
+    fn add_label(&mut self, a: &Value) -> R {
+        let (s0, s1) = self.project.sel_samples();
+        let text = a.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let tid = match self
+            .project
+            .tracks
+            .iter()
+            .find(|t| t.is_label() && t.selected)
+            .or_else(|| self.project.tracks.iter().find(|t| t.is_label()))
+        {
+            Some(t) => t.id,
+            None => {
+                let name = self.project.unique_name("Labels");
+                self.project.add_track(&name, 0).id
+            }
+        };
+        let t = self.project.track_mut(tid).unwrap();
+        let label = Label { s0, s1, text };
+        t.labels.push(label.clone());
+        t.sort();
+        let idx = t.labels.iter().rposition(|l| *l == label).unwrap();
+        self.push("Added label");
+        Ok(json!({ "track": tid, "index": idx }))
+    }
+
+    /// Change a label's text and/or times. Returns its new {track, index}.
+    fn set_label(&mut self, a: &Value) -> R {
+        let (tid, idx) = (u(a, "track")?, u(a, "index")? as usize);
+        let rate = self.project.rate as f64;
+        let commit = b(a, "commit").unwrap_or(true);
+        let t = self.project.track_mut(tid).ok_or("No such track")?;
+        let l = t.labels.get_mut(idx).ok_or("No such label")?;
+        let mut desc = "Moved label";
+        if let Some(text) = a.get("text").and_then(|v| v.as_str()) {
+            if text == l.text && f(a, "t0").is_none() && f(a, "t1").is_none() {
+                return Ok(json!({ "track": tid, "index": idx }));
+            }
+            l.text = text.to_string();
+            desc = "Edited label";
+        }
+        if let Some(v) = f(a, "t0") {
+            l.s0 = (v.max(0.0) * rate).round() as i64;
+        }
+        if let Some(v) = f(a, "t1") {
+            l.s1 = (v.max(0.0) * rate).round() as i64;
+        }
+        if l.s1 < l.s0 {
+            std::mem::swap(&mut l.s0, &mut l.s1);
+        }
+        let moved = l.clone();
+        t.sort();
+        let idx = t.labels.iter().position(|x| *x == moved).unwrap();
+        if commit {
+            self.push(desc);
+        } else {
+            self.sync();
+        }
+        Ok(json!({ "track": tid, "index": idx }))
+    }
+
+    /// Move a clip to start at `start` seconds, optionally onto another track
+    /// (`to_track`). Clips never overlap: within a track the clip stops at its
+    /// neighbours; a move onto another track that would overlap is refused.
+    /// With `commit: false` (live dragging) no undo state is recorded; the
+    /// final call of a drag passes `commit: true`.
+    fn move_clip(&mut self, a: &Value) -> R {
+        let (tid, idx) = (u(a, "track")?, u(a, "index")? as usize);
+        let to = a.get("to_track").and_then(|v| v.as_u64()).unwrap_or(tid);
+        let commit = b(a, "commit").unwrap_or(true);
+        let rate = self.project.rate as f64;
+        let src = self.project.track(tid).ok_or("No such track")?;
+        let clip = src.clips.get(idx).ok_or("No such clip")?.clone();
+        let want = f(a, "start").map(|t| (t.max(0.0) * rate).round() as i64).unwrap_or(clip.start);
+        let len = clip.len();
+        let (mut rt, mut ri) = (tid, idx);
+        if to == tid {
+            let lo = if idx > 0 { src.clips[idx - 1].end() } else { 0 };
+            let hi = src.clips.get(idx + 1).map(|c| c.start).unwrap_or(i64::MAX / 4) - len;
+            if hi >= lo {
+                self.project.track_mut(tid).unwrap().clips[idx].start = want.clamp(lo, hi);
+            }
+        } else {
+            let dst = self.project.track(to).ok_or("No such track")?;
+            let free = !dst.is_label() && dst.clips.iter().all(|c| c.end() <= want || c.start >= want + len);
+            if free {
+                let nch = dst.nchannels;
+                self.project.track_mut(tid).unwrap().clips.remove(idx);
+                let d = self.project.track_mut(to).unwrap();
+                d.clips.push(Clip { start: want, ..clip.adapt(nch) });
+                d.sort();
+                ri = d.clips.iter().position(|c| c.start == want).unwrap();
+                rt = to;
+            }
+        }
+        if commit {
+            self.push("Moved clip");
+        } else {
+            self.sync();
+        }
+        Ok(json!({ "track": rt, "index": ri }))
+    }
+
+    /// Export one WAV per label region of the first label track (point labels
+    /// run to the next label or the end), named after the label text.
+    fn export_multiple(&mut self, a: &Value) -> R {
+        let dir = std::path::PathBuf::from(s(a, "dir")?);
+        let bits = a.get("bits").and_then(|v| v.as_u64()).unwrap_or(16) as u16;
+        let p = &self.project;
+        let lt = p.tracks.iter().find(|t| t.is_label() && !t.labels.is_empty()).ok_or("Add some labels first: each label becomes one exported file.")?;
+        let mut src = p.clone();
+        src.tracks.retain(|t| !t.is_label());
+        let stereo = src.tracks.iter().any(|t| t.nchannels == 2 || t.pan != 0.0);
+        let end = p.audio_end();
+        let mut used = std::collections::HashSet::new();
+        let mut written = vec![];
+        for (i, l) in lt.labels.iter().enumerate() {
+            let s0 = l.s0;
+            let s1 = if l.s1 > l.s0 { l.s1 } else { lt.labels.get(i + 1).map(|n| n.s0).unwrap_or(end) };
+            if s1 <= s0 {
+                continue;
+            }
+            let mut base: String = l.text.chars().map(|c| if "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
+            base = base.trim().to_string();
+            if base.is_empty() {
+                base = format!("untitled-{:02}", i + 1);
+            }
+            let mut name = base.clone();
+            let mut k = 2;
+            while !used.insert(name.clone()) {
+                name = format!("{base}-{k}");
+                k += 1;
+            }
+            let n = (s1 - s0) as usize;
+            let (mut lb, mut rb) = (vec![0.0; n], vec![0.0; n]);
+            mix(&src, s0, n, &mut lb, &mut rb);
+            let chans = if stereo { vec![lb, rb] } else { vec![lb] };
+            let path = dir.join(format!("{name}.wav"));
+            io::export_wav(&path, p.rate, &chans, bits)?;
+            written.push(path.to_string_lossy().to_string());
+        }
+        Ok(json!({ "files": written }))
     }
 
     fn set_track(&mut self, a: &Value) -> R {
@@ -654,7 +879,7 @@ impl Engine {
 
     fn mix_and_render(&mut self) -> R {
         let mut src = self.project.clone();
-        src.tracks.retain(|t| t.selected);
+        src.tracks.retain(|t| t.selected && !t.is_label());
         if src.tracks.is_empty() {
             return Ok(Value::Null);
         }
@@ -668,8 +893,8 @@ impl Engine {
         let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
         mix(&src, start, n, &mut l, &mut r);
         let stereo = src.tracks.iter().any(|t| t.nchannels == 2 || t.pan != 0.0);
-        let pos = self.project.tracks.iter().position(|t| t.selected).unwrap();
-        self.project.tracks.retain(|t| !t.selected);
+        let pos = self.project.tracks.iter().position(|t| t.selected && !t.is_label()).unwrap();
+        self.project.tracks.retain(|t| !(t.selected && !t.is_label()));
         let id = self.project.next_id;
         self.project.next_id += 1;
         let mut t = Track::new(id, "Mix", if stereo { 2 } else { 1 });
@@ -853,6 +1078,66 @@ mod tests {
         let col: Vec<f32> = (0..64).map(|y| spec[y * 100 + 50]).collect();
         let peak_row = col.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap().0;
         assert!(peak_row > 55, "peak row {peak_row}");
+    }
+
+    #[test]
+    fn labels_and_clip_moves() {
+        let mut e = Engine::new();
+        e.command("add_track", &json!({"channels": 1})).unwrap();
+        e.command("set_selection", &json!({"t0": 0.0, "t1": 2.0})).unwrap();
+        e.command("effect", &json!({"id": "tone", "args": {}})).unwrap();
+        // Labels: one region, one point.
+        e.command("set_selection", &json!({"t0": 0.0, "t1": 1.0})).unwrap();
+        let r = e.command("add_label", &json!({"text": "intro"})).unwrap();
+        let lt = r["track"].as_u64().unwrap();
+        e.command("set_selection", &json!({"t0": 1.5, "t1": 1.5})).unwrap();
+        e.command("add_label", &json!({"text": "outro"})).unwrap();
+        assert_eq!(e.project.track(lt).unwrap().labels.len(), 2);
+        // Cutting across both tracks shifts the later label left.
+        e.command("select_all", &json!({})).unwrap();
+        e.command("set_selection", &json!({"t0": 1.0, "t1": 1.25})).unwrap();
+        e.command("cut", &json!({})).unwrap();
+        let l = &e.project.track(lt).unwrap().labels[1];
+        assert_eq!(l.s0, (1.25 * 44100.0) as i64);
+        // Export Multiple writes one file per label.
+        let dir = std::env::temp_dir().join("sonance_multi");
+        let _ = std::fs::create_dir_all(&dir);
+        let r = e.command("export_multiple", &json!({"dir": dir.to_str().unwrap()})).unwrap();
+        assert_eq!(r["files"].as_array().unwrap().len(), 2);
+        // Label file round trip.
+        let lf = std::env::temp_dir().join("sonance_labels.txt");
+        e.command("export_labels", &json!({"path": lf.to_str().unwrap()})).unwrap();
+        e.command("import_labels", &json!({"path": lf.to_str().unwrap()})).unwrap();
+        assert_eq!(e.project.tracks.last().unwrap().labels, e.project.track(lt).unwrap().labels);
+        // Split the audio and move the second clip; it cannot overlap the first.
+        let at = e.project.tracks[0].id;
+        e.command("select_tracks", &json!({"ids": [at]})).unwrap();
+        e.command("set_selection", &json!({"t0": 1.0, "t1": 1.0})).unwrap();
+        e.command("split", &json!({})).unwrap();
+        e.command("move_clip", &json!({"track": at, "index": 1, "start": 3.0})).unwrap();
+        assert_eq!(e.project.tracks[0].clips[1].start, 3 * 44100);
+        e.command("move_clip", &json!({"track": at, "index": 1, "start": 0.2})).unwrap();
+        assert_eq!(e.project.tracks[0].clips[1].start, 44100, "stops at the neighbour");
+        // Move it onto a new stereo track.
+        let r = e.command("add_track", &json!({"channels": 2})).unwrap();
+        let st = r["id"].as_u64().unwrap();
+        let r = e.command("move_clip", &json!({"track": at, "index": 1, "to_track": st, "start": 5.0})).unwrap();
+        assert_eq!(r["track"].as_u64().unwrap(), st);
+        assert_eq!(e.project.track(st).unwrap().clips[0].channels.len(), 2);
+        e.command("undo", &json!({})).unwrap();
+        assert!(e.project.track(st).unwrap().clips.is_empty());
+    }
+
+    #[test]
+    fn set_rate_keeps_duration() {
+        let mut e = Engine::new();
+        e.command("add_track", &json!({"channels": 1})).unwrap();
+        e.command("set_selection", &json!({"t0": 0.0, "t1": 2.0})).unwrap();
+        e.command("effect", &json!({"id": "tone", "args": {}})).unwrap();
+        e.command("set_rate", &json!({"rate": 48000})).unwrap();
+        assert_eq!(e.project.rate, 48000);
+        let d = e.project.duration();
+        assert!((d - 2.0).abs() < 1e-3, "duration {d}");
     }
 
     #[test]

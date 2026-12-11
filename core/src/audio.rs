@@ -107,7 +107,7 @@ impl AudioIo {
         self.stop_playback();
         let (rate, end_s) = {
             let p = self.shared.project.lock().unwrap();
-            (p.rate as f64, p.end_samples() as f64)
+            (p.rate as f64, p.audio_end() as f64)
         };
         let s = &self.shared;
         let start = (t0 * rate).max(0.0);

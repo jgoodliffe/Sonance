@@ -18,6 +18,12 @@ final class Engine {
         try call(name, args, sn_command)
     }
 
+    /// Run a command and return its JSON object result (empty if none).
+    func commandObject(_ name: String, _ args: [String: Any] = [:]) throws -> [String: Any] {
+        guard let d = try command(name, args) else { return [:] }
+        return (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:]
+    }
+
     func query(_ name: String, _ args: [String: Any] = [:]) throws -> Data? {
         try call(name, args, sn_query)
     }
