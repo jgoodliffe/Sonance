@@ -57,6 +57,7 @@ struct AppCommands: Commands {
     }
 
     var body: some Commands {
+        Group {
         // File
         CommandGroup(replacing: .newItem) {
             Button("New") { model.newProject() }.keyboardShortcut("n")
@@ -64,6 +65,7 @@ struct AppCommands: Commands {
             Divider()
             Button("Save Project") { model.save() }.keyboardShortcut("s")
             Button("Save Project As…") { model.saveAs() }.keyboardShortcut("s", modifiers: [.command, .shift])
+            Group {
             Divider()
             Button("Export Audio…") { model.export(selectionOnly: false) }.keyboardShortcut("e", modifiers: [.command, .shift])
             Button("Export Selected Audio…") { model.export(selectionOnly: true) }
@@ -72,6 +74,7 @@ struct AppCommands: Commands {
             Divider()
             Button("Import Audio…") { model.importDialog() }.keyboardShortcut("i", modifiers: [.command, .shift])
             Button("Import Labels…") { model.importLabelsDialog() }
+            }
         }
         CommandGroup(replacing: .saveItem) {}
 
@@ -87,6 +90,7 @@ struct AppCommands: Commands {
             Button("Report a Problem…") { NSWorkspace.shared.open(Links.issues) }
         }
 
+        }
         // Edit
         CommandGroup(replacing: .undoRedo) {
             Button(model.state.canUndo ? "Undo \(model.state.undoDesc)" : "Undo") { model.undo() }
@@ -121,11 +125,13 @@ struct AppCommands: Commands {
                 Button("Previous Label") { model.jumpToLabel(forward: false) }.keyboardShortcut(.leftArrow, modifiers: .option)
                 Button("Next Label") { model.jumpToLabel(forward: true) }.keyboardShortcut(.rightArrow, modifiers: .option)
             }
+            Group {
             Divider()
             Button("Select All") { model.edit("select_all", textSelector: #selector(NSText.selectAll(_:))) }.keyboardShortcut("a")
             Button("Select None") { model.edit("select_none") }.keyboardShortcut("a", modifiers: [.command, .shift])
             Divider()
             Button("Undo History…") { model.sheet = .history }.keyboardShortcut("h", modifiers: [.command, .shift])
+            }
         }
 
         // View

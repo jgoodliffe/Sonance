@@ -30,11 +30,15 @@ if [ "$UNIVERSAL" = 1 ]; then
   lipo -create core/target/aarch64-apple-darwin/release/libsonance_core.a \
                core/target/x86_64-apple-darwin/release/libsonance_core.a \
        -output core/target/universal/libsonance_core.a
-  export SONANCE_RUST_LIB="$PWD/core/target/universal"
   SWIFT_ARCHS=(--arch arm64 --arch x86_64)
 else
   (cd core && cargo build --release)
+  mkdir -p core/target/universal
+  cp core/target/release/libsonance_core.a core/target/universal/libsonance_core.a
 fi
+# Link from a folder holding only the static library, so the app never
+# picks up libsonance_core.dylib and stays self-contained.
+export SONANCE_RUST_LIB="$PWD/core/target/universal"
 
 echo "==> SwiftUI app"
 (cd app && swift build -c release ${SWIFT_ARCHS[@]+"${SWIFT_ARCHS[@]}"})

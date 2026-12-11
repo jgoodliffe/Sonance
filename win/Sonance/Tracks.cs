@@ -62,17 +62,22 @@ internal static class Fonts
 
 // MARK: - Ruler
 
-public sealed partial class Ruler : CanvasControl
+public sealed partial class Ruler : UserControl
 {
     private static AppModel M => AppModel.Shared;
+    private readonly CanvasControl _canvas = new();
 
     public Ruler()
     {
         Height = 28;
-        Draw += OnDraw;
+        Content = _canvas;
+        _canvas.Draw += OnDraw;
+        ActualThemeChanged += (_, _) => Invalidate();
         Tapped += (_, e) => M.PlayFrom(M.Time(e.GetPosition(this).X));
         ToolTipService.SetToolTip(this, "Click to start playback here");
     }
+
+    public void Invalidate() => _canvas.Invalidate();
 
     public static double TickInterval(double pxPerSec)
     {
@@ -797,7 +802,7 @@ public sealed partial class TracksView : Grid
 
 // MARK: - Track control panel
 
-public sealed partial class TrackPanel : Border
+public sealed partial class TrackPanel : UserControl
 {
     private static AppModel M => AppModel.Shared;
     public ulong Id { get; }
@@ -817,6 +822,7 @@ public sealed partial class TrackPanel : Border
     private readonly StackPanel _audioDetails = new() { Spacing = 2 };
     private readonly StackPanel _label = new() { Spacing = 2 };
     private readonly Grid _root = new() { Padding = new Thickness(6, 4, 6, 6) };
+    private readonly Border _frame = new();
 
     private static Button SmallIconButton(string glyph, string tip)
     {
@@ -835,9 +841,10 @@ public sealed partial class TrackPanel : Border
     {
         Id = id;
         _track = new TrackState { Id = id };
-        BorderBrush = new SolidColorBrush(Theme.Separator);
-        BorderThickness = new Thickness(0, 0, 1, 3);
-        Child = _root;
+        _frame.BorderBrush = new SolidColorBrush(Theme.Separator);
+        _frame.BorderThickness = new Thickness(0, 0, 1, 3);
+        _frame.Child = _root;
+        Content = _frame;
 
         var close = SmallIconButton("", "Close track");
         close.Click += (_, _) => M.Run("remove_tracks", new { id = Id });
@@ -941,7 +948,7 @@ public sealed partial class TrackPanel : Border
         if (Math.Abs(_pan.Value - t.Pan) > 0.01) _pan.Value = t.Pan;
         _info.Text = $"{(t.Channels == 2 ? "Stereo" : "Mono")}, {M.State.Rate} Hz, 32-bit float";
         _count.Text = $"{t.Labels.Count} label{(t.Labels.Count == 1 ? "" : "s")}";
-        Background = new SolidColorBrush(t.Selected ? Theme.PanelSelected(this) : Theme.Panel(this));
+        _frame.Background = new SolidColorBrush(t.Selected ? Theme.PanelSelected(this) : Theme.Panel(this));
         _syncing = false;
     }
 

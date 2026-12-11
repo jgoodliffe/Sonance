@@ -17,7 +17,7 @@ See [README.md](README.md#build-from-source). In short: on a Mac `./build.sh`, t
 For quick iteration on the app alone, after the engine is built once:
 
 ```bash
-(cd core && cargo build --release) && (cd app && swift run)
+./build.sh && (cd app && swift run)
 ```
 
 ## Where things go
