@@ -72,7 +72,8 @@ extension AppModel {
     func importHlsDialog() {
         let p = NSOpenPanel()
         p.allowedContentTypes = [UTType(filenameExtension: "m3u8") ?? .plainText, UTType(filenameExtension: "m3u") ?? .plainText]
-        p.message = "Choose an HLS playlist (.m3u8)"
+        p.message = "Choose an HLS playlist (.m3u8), or press Cancel to enter a URL"
+        p.prompt = "Open"
         if p.runModal() == .OK, let url = p.url {
             Task { await importHls(url) }
             return

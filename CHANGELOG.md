@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1 — 2026-12-11
+
+### Fixed
+- HLS import: the file picker offered only playlists and treated any other choice as an error ("file is directory"). It now says to press Cancel to enter a stream URL instead, so both paths work from one dialog.
+
 ## 0.5.0 — 2026-12-11
 
 ### Added
