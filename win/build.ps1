@@ -33,6 +33,7 @@ Write-Host "==> WinUI app (win-$Arch)"
 $out = "$root\dist\win-$Arch\Sonance"
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 dotnet publish "$PSScriptRoot\Sonance\Sonance.csproj" -c Release -r "win-$Arch" -p:Platform=$platform -o $out --nologo; Check 'dotnet publish'
+if (-not (Test-Path "$out\Sonance.pri")) { throw "Sonance.pri is missing from $out; XAML resources would not load." }
 Write-Host "Built $out\Sonance.exe"
 
 if ($Installer) {
