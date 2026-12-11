@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 — 2026-12-11
 
 ### Added
 - **Preferences** (Sonance ▸ Settings… on the Mac, Edit ▸ Preferences… on Windows): playback and recording devices, recording channels, overdub on or off, latency compensation, buffer size and the sample rate for new projects. The Mac's General tab chooses the time display mode and automatic update checks.

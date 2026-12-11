@@ -21,7 +21,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LangVersion>latest</LangVersion>
-    <Version>0.4.0</Version>
+    <Version>0.4.1</Version>
     <Product>Sonance</Product>
     <Company>Sonance contributors</Company>
     <Copyright>© 2026 Sonance contributors. GPL-3.0-or-later.</Copyright>
