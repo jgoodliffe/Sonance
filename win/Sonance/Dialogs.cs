@@ -29,7 +29,7 @@ public static class Dialogs
         {
             d.XamlRoot = App.Main!.Content.XamlRoot;
             d.RequestedTheme = (App.Main.Content as FrameworkElement)?.ActualTheme ?? ElementTheme.Default;
-            d.Style ??= Application.Current.Resources["DefaultContentDialogStyle"] as Style;
+            if (d.Style is null && Application.Current.Resources.TryGetValue("DefaultContentDialogStyle", out var style)) d.Style = style as Style;
             if (maxWidth > 0) d.Resources["ContentDialogMaxWidth"] = maxWidth;
             return await d.ShowAsync();
         }

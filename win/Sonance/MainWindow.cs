@@ -91,7 +91,7 @@ public sealed partial class MainWindow : Window
     {
         foreach (var h in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto, GridLength.Auto })
             _root.RowDefinitions.Add(new RowDefinition { Height = h });
-        _root.Background = (Brush)Application.Current.Resources["ApplicationPageBackgroundThemeBrush"];
+        _root.Background = Theme.Brush("ApplicationPageBackgroundThemeBrush");
         _root.AllowDrop = true;
         _root.DragOver += (_, e) => { if (e.DataView.Contains(StandardDataFormats.StorageItems)) e.AcceptedOperation = DataPackageOperation.Copy; };
         _root.Drop += async (_, e) =>
@@ -110,7 +110,7 @@ public sealed partial class MainWindow : Window
         rulerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(AppModel.TcpWidth + AppModel.VRulerWidth) });
         rulerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var corner = new Border { Child = new TextBlock { Text = "Timeline", FontSize = 11, Opacity = 0.65, Margin = new Thickness(8, 6, 0, 0) } };
-        corner.Background = (Brush)Application.Current.Resources["LayerFillColorDefaultBrush"];
+        corner.Background = Theme.Brush("LayerFillColorDefaultBrush");
         rulerRow.Children.Add(corner);
         Grid.SetColumn(_ruler, 1);
         rulerRow.Children.Add(_ruler);
@@ -136,7 +136,7 @@ public sealed partial class MainWindow : Window
         Add(BuildSelectionBar(), 5);
 
         var status = new Grid { Padding = new Thickness(10, 3, 10, 4) };
-        status.Background = (Brush)Application.Current.Resources["LayerFillColorDefaultBrush"];
+        status.Background = Theme.Brush("LayerFillColorDefaultBrush");
         status.Children.Add(_status);
         _actualRate.HorizontalAlignment = HorizontalAlignment.Right;
         status.Children.Add(_actualRate);

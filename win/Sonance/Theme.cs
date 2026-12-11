@@ -37,4 +37,16 @@ public static class Theme
     public static Color Text(FrameworkElement e) => IsDark(e) ? C(0.92, 0.92, 0.94) : C(0.10, 0.10, 0.12);
     public static Color Secondary(FrameworkElement e) => IsDark(e) ? C(0.62, 0.62, 0.66) : C(0.42, 0.42, 0.46);
     public static Color Separator => C(0, 0, 0, 0.35);
+
+    /// <summary>A system theme brush by key. Some WinUI brushes live only in theme
+    /// dictionaries and can't be fetched with the indexer, so fall back to a neutral tint.</summary>
+    public static Microsoft.UI.Xaml.Media.Brush Brush(string key)
+    {
+        try
+        {
+            if (Application.Current.Resources.TryGetValue(key, out var v) && v is Microsoft.UI.Xaml.Media.Brush b) return b;
+        }
+        catch (Exception) { }
+        return new Microsoft.UI.Xaml.Media.SolidColorBrush(Color.FromArgb(0x14, 0x80, 0x80, 0x80));
+    }
 }

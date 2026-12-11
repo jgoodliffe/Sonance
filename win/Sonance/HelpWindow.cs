@@ -45,13 +45,13 @@ public sealed partial class HelpWindow : Window
         var root = new Grid();
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        root.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["ApplicationPageBackgroundThemeBrush"];
+        root.Background = Theme.Brush("ApplicationPageBackgroundThemeBrush");
 
         var side = new Grid { Padding = new Thickness(10), RowSpacing = 8 };
         side.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         side.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         side.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        side.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["LayerFillColorDefaultBrush"];
+        side.Background = Theme.Brush("LayerFillColorDefaultBrush");
         side.Children.Add(_search);
         Grid.SetRow(_matches, 1);
         side.Children.Add(_matches);
