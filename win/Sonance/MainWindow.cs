@@ -196,20 +196,31 @@ public sealed partial class MainWindow : Window
             Tb(Icon(""), "Skip to End (End)", M.SkipToEnd),
             Tb(new Ellipse { Width = 13, Height = 13, Fill = new SolidColorBrush(Color.FromArgb(255, 220, 40, 40)) }, "Record (R)", M.Record),
             _loopButton));
-        left.Children.Add(Group(
+        var editGroup = Group(
             Tb(Icon(""), "Cut (Ctrl+X)", () => M.Edit("cut"), 34),
             Tb(Icon(""), "Copy (Ctrl+C)", () => M.Edit("copy"), 34),
             Tb(Icon(""), "Paste (Ctrl+V)", () => M.Edit("paste"), 34),
             Tb(Icon(""), "Trim audio outside selection (Ctrl+T)", () => M.Edit("trim"), 34),
-            Tb(Icon(""), "Silence audio selection (Ctrl+L)", () => M.Edit("silence"), 34)));
+            Tb(Icon(""), "Silence audio selection (Ctrl+L)", () => M.Edit("silence"), 34));
+        left.Children.Add(editGroup);
         _undoButton = Tb(Icon(""), "Undo (Ctrl+Z)", M.Undo, 34);
         _redoButton = Tb(Icon(""), "Redo (Ctrl+Shift+Z)", M.Redo, 34);
         left.Children.Add(Group(_undoButton, _redoButton));
-        left.Children.Add(Group(
+        var zoomGroup = Group(
             Tb(Icon(""), "Zoom In (Ctrl+1)", M.ZoomIn, 34),
             Tb(Icon(""), "Zoom Out (Ctrl+3)", M.ZoomOut, 34),
             Tb(Icon(""), "Fit selection to width (Ctrl+E)", M.ZoomSelection, 34),
-            Tb(Icon(""), "Fit project to width (Ctrl+F)", M.ZoomFit, 34)));
+            Tb(Icon(""), "Fit project to width (Ctrl+F)", M.ZoomFit, 34));
+        left.Children.Add(zoomGroup);
+        // On small screens, drop the groups that have menu and keyboard equivalents
+        // so the time display never covers buttons.
+        bar.SizeChanged += (_, e) =>
+        {
+            bool wide = e.NewSize.Width >= 1420;
+            zoomGroup.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
+            editGroup.Visibility = e.NewSize.Width >= 1150 ? Visibility.Visible : Visibility.Collapsed;
+            _meters.Width = wide ? 300 : 180;
+        };
         bar.Children.Add(left);
 
         // Large time display: click to switch between position and time remaining.
