@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-12-11
 
 ### Added
 - **Chords, Key and Tempo** (Analyze menu, Mac and Windows): detects the key and tempo, and adds a *Chords* label track with the chord progression (major, minor, 7th and minor 7th chords, lined up to the beat and spelled for the key).
@@ -8,7 +8,7 @@
 - `cargo run --release --example analyze -- song.wav` prints the same analysis from the command line.
 - **Chord sheet**: File ▸ Export Chord Sheet… and Copy Chord Sheet turn the chords track into a plain-text chart in 4/4 bars (`--sheet` in the example CLI).
 - **New Export Audio dialog**, like Audacity's (Mac and Windows): file name and folder, **Format** (WAV, AIFF, FLAC, MP3, Ogg Vorbis) with each format's quality options, **Channels**, **Sample Rate**, and **Export Range** (entire project, multiple files by label, or the selection) with *Trim blank space before first clip*. It remembers your choices. Export Selected Audio and Export Multiple open the same dialog.
-- **Software updates on the Mac** with Sparkle: Sonance ▸ Check for Updates…, with optional daily checks. Releases publish a signed `appcast.xml`.
+- **Software updates on the Mac** with Sparkle: Sonance ▸ Check for Updates…, with optional daily checks. Releases publish a signed `appcast.xml`. This is the first version that can update itself: install 0.4.0 by hand once, and later versions arrive through Check for Updates.
 
 ### Fixed
 - Windows app version and the Mac build number were not bumped for 0.3.1.
