@@ -473,6 +473,109 @@ fn pearson(a: &[f64], b: &[f64]) -> f64 {
     if va <= 0.0 || vb <= 0.0 { 0.0 } else { cov / (va * vb).sqrt() }
 }
 
+// ---------------------------------------------------------------------------
+// Chord sheet: a plain-text chart from chord labels.
+// ---------------------------------------------------------------------------
+
+/// Reads the key and tempo back out of a chord track name such as
+/// "Chords (F# minor, 74 BPM)". Either may be missing.
+pub fn parse_track_info(name: &str) -> (Option<String>, Option<f64>) {
+    let inner = match (name.find('('), name.rfind(')')) {
+        (Some(a), Some(b)) if b > a => &name[a + 1..b],
+        _ => return (None, None),
+    };
+    let mut key = None;
+    let mut tempo = None;
+    for part in inner.split(',').map(str::trim) {
+        if let Some(n) = part.strip_suffix("BPM").map(str::trim) {
+            tempo = n.parse::<f64>().ok().filter(|t| *t > 0.0);
+        } else if part.ends_with("major") || part.ends_with("minor") {
+            key = Some(part.to_string());
+        }
+    }
+    (key, tempo)
+}
+
+fn clock(t: f64) -> String {
+    let t = t.max(0.0);
+    format!("{}:{:04.1}", (t / 60.0).floor() as u64, t % 60.0)
+}
+
+/// Formats chord labels `(start, end, name)` in seconds as a chord sheet.
+/// With a tempo, the chords are laid out in 4/4 bars from the first chord,
+/// four bars to a line, with `%` for a bar that repeats the one before.
+/// Without one, each chord is listed with its time.
+pub fn chord_sheet(title: &str, key: Option<&str>, tempo: Option<f64>, chords: &[(f64, f64, String)]) -> String {
+    let mut chords: Vec<(f64, f64, String)> = chords.iter().filter(|c| !c.2.trim().is_empty()).cloned().collect();
+    chords.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = String::new();
+    if !title.is_empty() {
+        out.push_str(title);
+        out.push('\n');
+    }
+    let mut info = vec![];
+    if let Some(k) = key {
+        info.push(format!("Key: {k}"));
+    }
+    if let Some(t) = tempo {
+        info.push(format!("Tempo: {t:.0} BPM"));
+        info.push("Time: 4/4".into());
+    }
+    if !info.is_empty() {
+        out.push_str(&info.join("    "));
+        out.push('\n');
+    }
+    out.push('\n');
+    if chords.is_empty() {
+        out.push_str("(no chords)\n");
+        return out;
+    }
+
+    let Some(tempo) = tempo else {
+        for (t0, _, name) in &chords {
+            out.push_str(&format!("{:>7}  {}\n", clock(*t0), name.trim()));
+        }
+        return out;
+    };
+
+    // Which chord sounds at time t (the latest one started, if it hasn't ended).
+    let at = |t: f64| -> Option<&str> {
+        chords.iter().rev().find(|c| c.0 <= t + 1e-6).filter(|c| t < c.1.max(c.0) + 1e-6).map(|c| c.2.trim())
+    };
+    let beat = 60.0 / tempo;
+    let start = chords[0].0;
+    let end = chords.iter().map(|c| c.1.max(c.0)).fold(0.0, f64::max);
+    let nbars = (((end - start) / (4.0 * beat)) - 0.05).ceil().max(1.0) as usize;
+
+    let mut bars: Vec<String> = Vec::with_capacity(nbars);
+    let mut prev = String::new();
+    for bar in 0..nbars {
+        let mut names: Vec<&str> = vec![];
+        for b in 0..4 {
+            let name = at(start + (bar * 4 + b) as f64 * beat + beat * 0.5).unwrap_or("N.C.");
+            if names.last() != Some(&name) {
+                names.push(name);
+            }
+        }
+        let text = names.join(" ");
+        bars.push(if text == prev && names.len() == 1 { "%".into() } else { text.clone() });
+        prev = text;
+    }
+    while bars.len() > 1 && bars.last().is_some_and(|b| b == "N.C.") {
+        bars.pop();
+    }
+    let width = bars.iter().map(|b| b.chars().count()).max().unwrap_or(1).max(6);
+    for (line, row) in bars.chunks(4).enumerate() {
+        out.push_str(&format!("{:>3} |", line * 4 + 1));
+        for b in row {
+            out.push_str(&format!(" {b:<width$} |"));
+        }
+        out.push('\n');
+    }
+    out.push_str(&format!("\nStarts at {}. Bar numbers on the left.\n", clock(start)));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -606,5 +709,25 @@ mod tests {
         assert_eq!(a.tempo, 0.0);
         let a = analyze(&[0.1; 100], 44100);
         assert!(a.chords.is_empty());
+    }
+
+    #[test]
+    fn chord_sheet_bars_and_repeats() {
+        assert_eq!(parse_track_info("Chords (F# minor, 74 BPM)"), (Some("F# minor".into()), Some(74.0)));
+        assert_eq!(parse_track_info("Chords (C major)"), (Some("C major".into()), None));
+        assert_eq!(parse_track_info("Chords"), (None, None));
+        // 120 BPM: a bar is 2 s. C for two bars, then G and Am sharing a bar, then F.
+        let c = |a: f64, b: f64, n: &str| (a, b, n.to_string());
+        let chords = vec![c(1.0, 5.0, "C"), c(5.0, 6.0, "G"), c(6.0, 7.0, "Am"), c(7.0, 9.0, "F")];
+        let s = chord_sheet("Song", Some("C major"), Some(120.0), &chords);
+        assert!(s.starts_with("Song\nKey: C major    Tempo: 120 BPM    Time: 4/4\n"), "{s}");
+        let line = s.lines().find(|l| l.trim_start().starts_with("1 |")).unwrap();
+        let cells: Vec<&str> = line.split('|').skip(1).map(str::trim).filter(|c| !c.is_empty()).collect();
+        assert_eq!(cells, vec!["C", "%", "G Am", "F"], "{s}");
+        assert!(s.contains("Starts at 0:01.0"), "{s}");
+        // Without a tempo it lists times.
+        let s = chord_sheet("", None, None, &chords);
+        assert!(s.contains("0:05.0  G"), "{s}");
+        assert!(chord_sheet("", None, Some(100.0), &[]).contains("(no chords)"));
     }
 }

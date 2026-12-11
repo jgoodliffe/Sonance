@@ -65,6 +65,23 @@ To build a signed and notarized DMG on your own Mac instead, run
 `tools/release-mac.sh` with `NOTARY_PROFILE` set to a
 [notarytool keychain profile](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow).
 
+### Sparkle updates (optional, recommended)
+
+The Mac app updates itself with [Sparkle](https://sparkle-project.org). Each release's macOS job signs the DMG with an EdDSA key and attaches `appcast.xml` to the release. The app reads that feed from `releases/latest/download/appcast.xml`, so publishing a release is enough. There's no separate server or Pages site.
+
+One-time setup, on your Mac, with `gh` logged in:
+
+```
+tools/setup-sparkle-key.sh
+git commit -m "Sparkle public key" app/Resources/Info.plist && git push
+```
+
+The script makes a signing key in your login keychain, or reuses the one already there. It writes the public half to `SUPublicEDKey` in `app/Resources/Info.plist` and saves the private half as the `SPARKLE_PRIVATE_KEY` secret. Back the key up with `app/.build/artifacts/sparkle/Sparkle/bin/generate_keys -x sparkle-key.txt` and keep that file somewhere safe. If the key is lost, installed copies can't verify updates, and users will have to download the next version by hand.
+
+Without the key, releases still build. They just have no update feed, and the app hides **Check for Updates…**.
+
+For every release, **raise `CFBundleVersion`** in `Info.plist` as well as the version. Sparkle compares build numbers to decide what's newer. To build the feed by hand: `SPARKLE_PRIVATE_KEY=… tools/make-appcast.sh dist/Sonance-X-mac.dmg`.
+
 ### Windows (optional, recommended)
 
 Without these, the Windows files are published unsigned, and SmartScreen warns

@@ -18,6 +18,8 @@ Download the latest version from the [Releases page](https://github.com/jgoodlif
 
 **macOS 14 (Sonoma) or later**, Apple silicon or Intel: download `Sonance-<version>-mac.dmg`, open it and drag **Sonance** to **Applications**. The app is signed with a Developer ID and notarized by Apple, so it opens normally.
 
+**Updates (Mac).** Sonance checks for new versions with **Sonance ▸ Check for Updates…**. On its second launch it asks whether to check automatically once a day. Updates are downloaded from the GitHub release, checked against the project's signing key, and installed when you choose **Install and Relaunch**. The Windows app doesn't update itself yet: download the new installer and run it over the old one.
+
 **Windows 10 (version 1809) or later, or Windows 11**: download `Sonance-<version>-win-x64-setup.exe` (or `win-arm64` for ARM PCs such as Snapdragon laptops) and run it. It installs for your account only, without needing administrator rights, and adds Sonance to the Start menu. If you'd rather not install anything, the `portable.zip` runs from any folder: unzip it and open `Sonance.exe`. The Help window needs the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 normally include.
 
 #### Building from source
@@ -382,12 +384,29 @@ The **Analyze** menu measures audio without changing it. Chord and beat analysis
 - It analyses the selected tracks, or every audio track if none is selected. It covers the selected time, or the whole project if no time is selected.
 - Chord changes are lined up with the beat when the music has a steady pulse.
 - Chords are named in the detected key, so a song in F major shows *Bb* rather than *A#*.
-- Labels are ordinary labels. Fix any mistakes by editing the text, dragging the edges, or deleting them. Use **File ▸ Export Labels** to save the chord chart as text, or **Export Multiple** to split the song by chord.
+- Labels are ordinary labels. Fix any mistakes by editing the text, dragging the edges, or deleting them. **Export Multiple** splits the song by chord.
 - Running the analysis is one step in **Undo History**.
 
 Analysis is automatic and works best on clear harmonic material: piano, guitar, pads, or a full mix with a strong bass line. It recognises major, minor, dominant 7th and minor 7th chords. Other chords show up as the nearest of these, so a sus4 or add9 might read as a major chord. The key can come out as a closely related key: the relative major or minor, or the key a fifth away. Tempo detection needs a steady beat. With soft pads or rubato playing it may report half or double the felt tempo, or none at all.
 
 ---
+
+### Chord sheet
+
+**File ▸ Export Chord Sheet…** saves the chords as a plain-text chart. **File ▸ Copy Chord Sheet** puts the same chart on the clipboard, ready to paste into a message, a notes app or a lyric sheet.
+
+```
+Sunrise Keys
+Key: F# minor    Tempo: 74 BPM    Time: 4/4
+
+  1 | F#m7    | F#m7 Bm | Bm A    | A Bm    |
+  5 | F#m7 A  | A Bm    | Bm D A  | A Bm    |
+```
+
+- The chart comes from the **Chords** label track. If there are several, select the one you want first. Edit the labels before you export, and the chart follows your edits.
+- With a tempo, chords are laid out in 4/4 bars from the first chord, four bars to a line. A bar with two chords shows both, in order. `%` means "same as the bar before", and `N.C.` means no chord.
+- Without a tempo (if the analysis found no steady beat), each chord is listed with its start time instead.
+- The key and tempo come from the track's name, such as *Chords (F# minor, 74 BPM)*. Rename the track to correct them, for example to *Chords (A major, 148 BPM)*.
 
 ## Files and Projects
 

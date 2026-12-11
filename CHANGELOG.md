@@ -6,9 +6,12 @@
 - **Chords, Key and Tempo** (Analyze menu, Mac and Windows): detects the key and tempo, and adds a *Chords* label track with the chord progression (major, minor, 7th and minor 7th chords, lined up to the beat and spelled for the key).
 - **Beat Finder** (Analyze menu): adds a *Beats* label track with a label on every beat.
 - `cargo run --release --example analyze -- song.wav` prints the same analysis from the command line.
+- **Chord sheet**: File ▸ Export Chord Sheet… and Copy Chord Sheet turn the chords track into a plain-text chart in 4/4 bars (`--sheet` in the example CLI).
+- **Software updates on the Mac** with Sparkle: Sonance ▸ Check for Updates…, with optional daily checks. Releases publish a signed `appcast.xml`.
 
 ### Fixed
 - Windows app version and the Mac build number were not bumped for 0.3.1.
+- Release workflow: retries the build provenance attestation once when the transparency log has a temporary error (this is what stopped the 0.3.1 release).
 - Mac: after a dialog closed, the selection time field kept keyboard focus, so Undo, Space and other shortcuts went to the field instead of the project.
 
 ## 0.3.1 — 2026-12-11

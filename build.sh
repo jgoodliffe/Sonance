@@ -54,11 +54,22 @@ cp "$BIN" "$APP/Contents/MacOS/Sonance"
 cp app/Resources/Info.plist "$APP/Contents/Info.plist"
 cp app/Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp docs/MANUAL.md "$APP/Contents/Resources/MANUAL.md"
+# Sparkle (software updates). SwiftPM leaves the framework next to the binary.
+mkdir -p "$APP/Contents/Frameworks"
+ditto "$(dirname "$BIN")/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 
 if [ "$IDENTITY" = "-" ]; then
+  codesign --force --sign - "$APP/Contents/Frameworks/Sparkle.framework" >/dev/null 2>&1 || true
   codesign --force --sign - --entitlements app/Resources/Sonance.entitlements "$APP" >/dev/null 2>&1 || true
 else
   echo "==> Signing as $IDENTITY"
+  # Sign Sparkle's helpers inside-out (no --deep), as Sparkle's docs describe.
+  SP="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
+  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$SP/XPCServices/Installer.xpc"
+  codesign --force --options runtime --timestamp --sign "$IDENTITY" --preserve-metadata=entitlements "$SP/XPCServices/Downloader.xpc"
+  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$SP/Autoupdate"
+  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$SP/Updater.app"
+  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP/Contents/Frameworks/Sparkle.framework"
   codesign --force --options runtime --timestamp \
     --entitlements app/Resources/Sonance.entitlements --sign "$IDENTITY" "$APP"
   codesign --verify --strict --verbose=2 "$APP"

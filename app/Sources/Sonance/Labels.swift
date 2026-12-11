@@ -80,6 +80,37 @@ extension AppModel {
         run("export_labels", ["path": url.path])
     }
 
+    /// Builds the chord sheet text from the chords label track, or shows why it can't.
+    private func chordSheet(path: String? = nil, title: String) -> String? {
+        var args: [String: Any] = [:]
+        if let path { args["path"] = path }
+        do {
+            return try engine.commandObject("chord_sheet", args)["text"] as? String
+        } catch {
+            alert = AlertInfo(title: title, message: error.localizedDescription)
+            return nil
+        }
+    }
+
+    /// File ▸ Export Chord Sheet: a plain-text chord chart in bars.
+    func exportChordSheetDialog() {
+        guard chordSheet(title: "Export Chord Sheet") != nil else { return }
+        let p = NSSavePanel()
+        p.allowedContentTypes = [.plainText]
+        let base = fileURL?.deletingPathExtension().lastPathComponent
+            ?? state.tracks.first(where: { !$0.isLabel })?.name ?? "Chords"
+        p.nameFieldStringValue = "\(base) chords.txt"
+        guard p.runModal() == .OK, let url = p.url else { return }
+        _ = chordSheet(path: url.path, title: "Export Chord Sheet")
+    }
+
+    /// File ▸ Copy Chord Sheet: the same chart, on the clipboard.
+    func copyChordSheet() {
+        guard let text = chordSheet(title: "Copy Chord Sheet") else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
     /// File ▸ Export Multiple: one WAV per label into a folder.
     func exportMultiple() {
         guard state.tracks.contains(where: { $0.isLabel && !$0.labels.isEmpty }) else {

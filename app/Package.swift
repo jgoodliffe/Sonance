@@ -10,14 +10,18 @@ let rustLib = ProcessInfo.processInfo.environment["SONANCE_RUST_LIB"] ?? (root +
 let package = Package(
     name: "Sonance",
     platforms: [.macOS(.v14)],
+    dependencies: [
+        // Software updates from the appcast published with each GitHub release.
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.6.0"),
+    ],
     targets: [
         .systemLibrary(name: "CSonance", path: "Sources/CSonance"),
         .executableTarget(
             name: "Sonance",
-            dependencies: ["CSonance"],
+            dependencies: ["CSonance", .product(name: "Sparkle", package: "Sparkle")],
             path: "Sources/Sonance",
             linkerSettings: [
-                .unsafeFlags(["-L", rustLib]),
+                .unsafeFlags(["-L", rustLib, "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
                 .linkedFramework("CoreAudio"),
                 .linkedFramework("AudioToolbox"),
                 .linkedFramework("AudioUnit"),

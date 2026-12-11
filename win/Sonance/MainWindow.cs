@@ -430,6 +430,8 @@ public sealed partial class MainWindow : Window
         Item(f, "Export Selected Audio…", () => _ = M.ExportAsync(true));
         Item(f, "Export Multiple…", () => _ = M.ExportMultipleAsync(), VirtualKey.L, CtrlShift);
         Item(f, "Export Labels…", () => _ = M.ExportLabelsDialogAsync());
+        Item(f, "Export Chord Sheet…", () => _ = M.ExportChordSheetAsync());
+        Item(f, "Copy Chord Sheet", M.CopyChordSheet);
         Sep(f);
         Item(f, "Import Audio…", () => _ = M.ImportDialogAsync(), VirtualKey.I, CtrlShift);
         Item(f, "Import Labels…", () => _ = M.ImportLabelsDialogAsync());

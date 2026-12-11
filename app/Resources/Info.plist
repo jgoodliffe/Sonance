@@ -8,13 +8,16 @@
     <key>CFBundleExecutable</key><string>Sonance</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.3.1</string>
-    <key>CFBundleVersion</key><string>4</string>
+    <key>CFBundleVersion</key><string>5</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>NSHumanReadableCopyright</key><string>© 2026 Sonance contributors. GPL-3.0-or-later.</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>SUFeedURL</key><string>https://github.com/jgoodliffe/Sonance/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key><string></string>
+    <key>SUVerifyUpdateBeforeExtraction</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>Sonance needs the microphone to record audio.</string>
     <key>CFBundleDocumentTypes</key>
     <array>

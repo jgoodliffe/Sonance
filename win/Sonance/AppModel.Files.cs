@@ -204,6 +204,35 @@ public sealed partial class AppModel
         if (f is not null) Run("export_labels", new { path = f.Path });
     }
 
+    /// <summary>The chord sheet text from the chords label track; alerts and returns null if there is none.</summary>
+    string? ChordSheet(string title, string? path = null)
+    {
+        object args = path is null ? new { } : new { path };
+        try { return Engine.Command("chord_sheet", args)?["text"]?.GetValue<string>(); }
+        catch (EngineException e) { Alert(title, e.Message); return null; }
+    }
+
+    /// <summary>File ▸ Export Chord Sheet: a plain-text chord chart in bars.</summary>
+    public async Task ExportChordSheetAsync()
+    {
+        if (ChordSheet("Export Chord Sheet") is null) return;
+        var name = FilePath is not null ? Path.GetFileNameWithoutExtension(FilePath)
+            : State.Tracks.FirstOrDefault(t => !t.IsLabel)?.Name ?? "Chords";
+        var p = Init(new FileSavePicker { SuggestedFileName = $"{name} chords" });
+        p.FileTypeChoices.Add("Text file", [".txt"]);
+        var f = await p.PickSaveFileAsync();
+        if (f is not null) ChordSheet("Export Chord Sheet", f.Path);
+    }
+
+    /// <summary>File ▸ Copy Chord Sheet: the same chart, on the clipboard.</summary>
+    public void CopyChordSheet()
+    {
+        if (ChordSheet("Copy Chord Sheet") is not { } text) return;
+        var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+        data.SetText(text.Replace("\n", "\r\n"));
+        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+    }
+
     /// <summary>File ▸ Export Multiple: one WAV per label into a folder.</summary>
     public async Task ExportMultipleAsync()
     {

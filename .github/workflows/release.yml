@@ -77,10 +77,24 @@ jobs:
           else
             tools/release-mac.sh
           fi
+      - name: Sparkle appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          key=$(/usr/libexec/PlistBuddy -c "Print SUPublicEDKey" app/Resources/Info.plist 2>/dev/null || true)
+          if [ -z "$SPARKLE_PRIVATE_KEY" ] || [ -z "$key" ] || [ "${UNSIGNED:-0}" = 1 ]; then
+            echo "::warning::No Sparkle key (SPARKLE_PRIVATE_KEY secret and SUPublicEDKey); this release has no update feed. See docs/RELEASING.md."
+            exit 0
+          fi
+          tools/make-appcast.sh
+          cat dist/appcast.xml
       - uses: actions/upload-artifact@v4
         with:
           name: release-mac
-          path: dist/*.dmg
+          path: |
+            dist/*.dmg
+            dist/appcast.xml
+          if-no-files-found: ignore
 
   windows:
     name: Windows (${{ matrix.arch }})
@@ -193,6 +207,14 @@ jobs:
       - name: Checksums
         run: cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Build provenance (Sigstore)
+        id: attest
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'out/*'
+      # The public transparency log sometimes answers 500; try once more.
+      - name: Build provenance (retry)
+        if: steps.attest.outcome == 'failure'
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: 'out/*'
@@ -204,7 +226,7 @@ jobs:
           {
             echo
             echo "### Downloads"
-            echo "- **macOS 14+** (Apple silicon and Intel): \`Sonance-$v-mac.dmg\`, signed with a Developer ID and notarized by Apple."
+            echo "- **macOS 14+** (Apple silicon and Intel): \`Sonance-$v-mac.dmg\`, signed with a Developer ID and notarized by Apple. Installed copies update themselves (Sonance ▸ Check for Updates…)."
             echo "- **Windows 10 (1809)+ / 11**: \`Sonance-$v-win-x64-setup.exe\` (or \`arm64\`), or the portable zip."
             if [ "${{ secrets.AZURE_CLIENT_ID != '' || secrets.WINDOWS_CERTIFICATE_PFX != '' }}" != "true" ]; then
               echo "  The Windows files are not code-signed yet, so SmartScreen may warn; choose **More info ▸ Run anyway**."

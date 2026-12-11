@@ -5,6 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        _ = MainActor.assumeIsolated { Updater.shared }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -72,6 +73,8 @@ struct AppCommands: Commands {
             Button("Export Selected Audio…") { model.export(selectionOnly: true) }
             Button("Export Multiple…") { model.exportMultiple() }.keyboardShortcut("l", modifiers: [.command, .shift])
             Button("Export Labels…") { model.exportLabelsDialog() }
+            Button("Export Chord Sheet…") { model.exportChordSheetDialog() }
+            Button("Copy Chord Sheet") { model.copyChordSheet() }
             Divider()
             Button("Import Audio…") { model.importDialog() }.keyboardShortcut("i", modifiers: [.command, .shift])
             Button("Import Labels…") { model.importLabelsDialog() }
@@ -81,6 +84,10 @@ struct AppCommands: Commands {
 
         CommandGroup(replacing: .appInfo) {
             Button("About Sonance") { AboutPanel.show() }
+            if Updater.shared.isConfigured {
+                Button("Check for Updates…") { Updater.shared.checkForUpdates() }
+                    .disabled(!Updater.shared.canCheck)
+            }
         }
         CommandGroup(replacing: .help) {
             Button("Sonance Manual") { openWindow(id: "help") }.keyboardShortcut("?", modifiers: .command)

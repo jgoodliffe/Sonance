@@ -336,6 +336,7 @@ impl Engine {
                 io::export_labels(Path::new(&s(a, "path")?), &labels)?;
                 Ok(Value::Null)
             }
+            "chord_sheet" => self.chord_sheet(a),
             "import_labels" => {
                 let path = s(a, "path")?;
                 let items = io::import_labels(Path::new(&path))?;
@@ -711,6 +712,38 @@ impl Engine {
     /// tracks if none is selected; the whole project if no time is selected).
     /// Adds a "Chords" label track (`chords`, default true) and/or a "Beats"
     /// label track (`beats`, default false). One undo step.
+    /// Builds a text chord chart from a chord label track: the one given by
+    /// `track`, else a selected label track, else the first track named
+    /// "Chords…". Key and tempo come from the track name the analysis gave it.
+    /// Writes the sheet to `path` when given; always returns `{text, track}`.
+    fn chord_sheet(&mut self, a: &Value) -> R {
+        let labels: Vec<&crate::project::Track> = self.project.tracks.iter().filter(|t| t.is_label() && !t.labels.is_empty()).collect();
+        let t = match a.get("track").and_then(|v| v.as_u64()) {
+            Some(id) => labels.iter().find(|t| t.id == id).copied(),
+            None => labels
+                .iter()
+                .find(|t| t.selected && t.name.starts_with("Chords"))
+                .or_else(|| labels.iter().find(|t| t.selected))
+                .or_else(|| labels.iter().find(|t| t.name.starts_with("Chords")))
+                .copied(),
+        }
+        .ok_or("There are no chords to export. Use Analyze ▸ Chords, Key and Tempo first.")?;
+        let r = self.project.rate as f64;
+        let chords: Vec<(f64, f64, String)> = t.labels.iter().map(|l| (l.s0 as f64 / r, l.s1 as f64 / r, l.text.clone())).collect();
+        let (key, tempo) = music::parse_track_info(&t.name);
+        let title = a
+            .get("title")
+            .and_then(|v| v.as_str())
+            .map(String::from)
+            .or_else(|| self.project.tracks.iter().find(|t| !t.is_label()).map(|t| t.name.clone()))
+            .unwrap_or_default();
+        let text = music::chord_sheet(&title, key.as_deref(), tempo, &chords);
+        if let Some(p) = a.get("path").and_then(|v| v.as_str()) {
+            std::fs::write(p, &text).map_err(|e| e.to_string())?;
+        }
+        Ok(json!({"text": text, "track": t.id}))
+    }
+
     fn analyze_music(&mut self, a: &Value) -> R {
         let want_chords = b(a, "chords").unwrap_or(true);
         let want_beats = b(a, "beats").unwrap_or(false);
@@ -1265,5 +1298,26 @@ mod tests {
         e2.command("import", &json!({"path": wav.to_str().unwrap()})).unwrap();
         assert_eq!(e2.project.tracks.len(), 2);
         assert_eq!(e2.project.tracks[1].end(), e.project.end_samples());
+    }
+
+    #[test]
+    fn chord_sheet_from_analysis_track() {
+        let mut e = Engine::new();
+        assert!(e.command("chord_sheet", &json!({})).is_err());
+        e.command("add_track", &json!({"channels": 0})).ok();
+        let id = e.project.add_track("Chords (C major, 120 BPM)", 0).id;
+        let r = e.project.rate as i64;
+        let t = e.project.track_mut(id).unwrap();
+        t.labels.push(Label { s0: 0, s1: 4 * r, text: "C".into() });
+        t.labels.push(Label { s0: 4 * r, s1: 6 * r, text: "G".into() });
+        let dir = std::env::temp_dir().join(format!("sonance-sheet-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("sheet.txt");
+        let v = e.command("chord_sheet", &json!({"path": path.to_str().unwrap(), "title": "Demo"})).unwrap();
+        let text = v["text"].as_str().unwrap();
+        assert!(text.starts_with("Demo\nKey: C major"), "{text}");
+        assert!(text.contains("| C      | %      | G      |"), "{text}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

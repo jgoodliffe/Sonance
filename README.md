@@ -44,7 +44,7 @@ All audio work happens in **sonance-core**, a Rust library with a small C API. T
 - **Transport:** play, loop, pause, skip, click the timeline to play from there, and record (overdub onto a new track), with input and output meters.
 - **Generate:** tone, chirp, noise (white, pink, Brownian), silence, DTMF.
 - **Effects:** amplify, compressor, normalize, noise gate, fade in/out, studio fade out, change speed, reverse, invert, repeat, truncate silence, bass and treble, high-pass, low-pass, notch, echo, reverb, distortion, tremolo, phaser. Every dialog has Preview, and ⌘R repeats the last effect.
-- **Analyze:** detect chords, key and tempo (as labels you can edit), find beats, plot spectrum, measure peak/RMS/DC offset, find clipping.
+- **Analyze:** detect chords, key and tempo (as labels you can edit, and as a chord sheet), find beats, plot spectrum, measure peak/RMS/DC offset, find clipping.
 - **Help:** a full [manual](docs/MANUAL.md), also built into the app (Help ▸ Sonance Manual, ⌘? on Mac, F1 on Windows) with search.
 
 ## Install
