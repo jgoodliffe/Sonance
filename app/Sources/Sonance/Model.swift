@@ -461,7 +461,9 @@ final class AppModel {
             let n = (r["beats"] as? Int) ?? 0
             lines.append(n > 0 ? "\(n) beats added to a new \"Beats\" label track." : "No beats found.")
         }
-        lines.append("\nAnalysis is automatic and can be wrong, especially for busy mixes, slides between chords, or chords beyond major, minor and 7ths. Edit the labels to fix it.")
+        lines.append(chords
+            ? "\nAnalysis is automatic and can be wrong, especially for busy mixes or chords beyond major, minor and 7ths. Edit the labels to fix it."
+            : "\nBeat finding is automatic and works best on music with a steady beat. Edit the labels to fix it.")
         return lines.joined(separator: "\n")
     }
 

@@ -6,7 +6,7 @@
 //! - **Tempo and beats**: a spectral-flux onset envelope, its autocorrelation
 //!   (weighted towards common tempos) for the beat period, then dynamic
 //!   programming (Ellis 2007) to place beats on strong onsets at that period.
-//! - **Chroma**: energy per pitch class (C, C#, … B) from log-magnitude spectra.
+//! - **Chroma**: energy per pitch class (C, C#, … B) from the strongest spectral peaks.
 //! - **Key**: total chroma correlated with the Krumhansl–Kessler key profiles.
 //! - **Chords**: per-beat chroma matched against major, minor, dominant 7th and
 //!   minor 7th templates, smoothed with a Viterbi pass that penalises changes.
@@ -338,62 +338,41 @@ struct ChromaFrame {
 fn chroma_frames(y: &[f32], sr: f64, n_fft: usize, hop: usize) -> Vec<ChromaFrame> {
     let mags = stft_mags(y, n_fft, hop);
     let bin_hz = sr / n_fft as f64;
-    // For each semitone (C2 to C7) and each of its first five harmonics, the
-    // FFT bins within half a semitone of that frequency.
-    const LOW: i32 = 36;
-    const HIGH: i32 = 96;
-    const HARMONICS: usize = 5;
-    let nyq = sr / 2.0;
-    let ranges: Vec<Vec<Option<(usize, usize)>>> = (LOW..=HIGH)
-        .map(|m| {
-            let f0 = 440.0 * 2f64.powf((m as f64 - 69.0) / 12.0);
-            (1..=HARMONICS)
-                .map(|h| {
-                    let f = f0 * h as f64;
-                    if f * 1.03 >= nyq {
-                        return None;
-                    }
-                    let lo = (f * 2f64.powf(-0.5 / 12.0) / bin_hz).floor() as usize;
-                    let hi = ((f * 2f64.powf(0.5 / 12.0) / bin_hz).ceil() as usize).max(lo + 1);
-                    Some((lo, hi.min(n_fft / 2)))
-                })
-                .collect()
+    // Bin → pitch class (C2 ≈ 65 Hz up to about C7 ≈ 2100 Hz), weighted by how
+    // close the bin is to a semitone centre.
+    let map: Vec<Option<(usize, f64)>> = (0..=n_fft / 2)
+        .map(|k| {
+            let f = k as f64 * bin_hz;
+            if !(60.0..=2200.0).contains(&f) {
+                return None;
+            }
+            let midi = 69.0 + 12.0 * (f / 440.0).log2();
+            let pc = (midi.round() as i64).rem_euclid(12) as usize;
+            let dist = (midi - midi.round()).abs();
+            let w = (1.0 - 2.0 * dist).max(0.0) * if f < 100.0 { 0.6 } else { 1.0 };
+            Some((pc, w))
         })
         .collect();
     mags.iter()
         .map(|m| {
-            let peak_in = |r: Option<(usize, usize)>| -> f64 { r.map(|(a, b)| m[a..=b].iter().cloned().fold(0.0f32, f32::max) as f64).unwrap_or(0.0) };
-            // Pitch salience: the fundamental's strength, boosted when its
-            // harmonics are present too. A note's own overtones (its octave,
-            // fifth, …) have weak harmonic support of their own, so they no
-            // longer read as notes and bias the key towards the dominant.
-            let mut sal = vec![0.0f64; ranges.len()];
-            let mut energy = 0.0;
-            for (i, hs) in ranges.iter().enumerate() {
-                let a0 = peak_in(hs[0]);
-                if a0 <= 0.0 {
-                    continue;
-                }
-                let support: f64 = hs[1..].iter().enumerate().map(|(j, r)| 0.8f64.powi(j as i32) * (peak_in(*r) / a0).min(1.0)).sum();
-                sal[i] = a0 * (0.25 + support);
-                energy += a0 * a0;
-            }
-            let max = sal.iter().cloned().fold(0.0, f64::max);
             let mut chroma = [0.0f64; 12];
-            if max > 0.0 {
-                for (i, v) in sal.iter().enumerate() {
-                    let rel = v / max;
-                    if rel > 0.08 {
-                        let midi = LOW + i as i32;
-                        // Very low notes are often a bass line's passing tones.
-                        let w = if midi < 43 { 0.7 } else { 1.0 };
-                        chroma[midi.rem_euclid(12) as usize] += w * rel.sqrt();
+            let mut energy = 0.0;
+            let peak = m.iter().enumerate().filter(|(k, _)| map[*k].is_some()).map(|(_, v)| *v as f64).fold(0.0, f64::max);
+            for (k, v) in m.iter().enumerate() {
+                if let Some((pc, w)) = map[k] {
+                    let v = *v as f64;
+                    energy += v * v;
+                    // Ignore window leakage and noise well below the strongest partial;
+                    // compress the rest so the bass doesn't drown the upper voices.
+                    let rel = if peak > 0.0 { v / peak } else { 0.0 };
+                    if rel > 0.06 {
+                        chroma[pc] += w * rel.sqrt();
                     }
                 }
-                let cmax = chroma.iter().cloned().fold(0.0, f64::max);
-                if cmax > 0.0 {
-                    chroma.iter_mut().for_each(|c| *c /= cmax);
-                }
+            }
+            let max = chroma.iter().cloned().fold(0.0, f64::max);
+            if max > 0.0 {
+                chroma.iter_mut().for_each(|c| *c /= max);
             }
             ChromaFrame { chroma, energy: energy.sqrt() }
         })

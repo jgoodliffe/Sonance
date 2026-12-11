@@ -36,6 +36,14 @@ enum Theme {
 }
 
 struct MainView: View {
+    /// Takes keyboard focus off any text field in the main window.
+    static func releaseFocus() {
+        DispatchQueue.main.async {
+            guard let w = NSApp.keyWindow ?? NSApp.mainWindow, w.attachedSheet == nil else { return }
+            w.makeFirstResponder(nil)
+        }
+    }
+
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -64,10 +72,11 @@ struct MainView: View {
         }
         .background(Theme.chrome)
         .toolbar { MainToolbar(model: model) }
-        .onAppear {
-            // Don't start with the cursor in a time field.
-            DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
-        }
+        .onAppear { Self.releaseFocus() }
+        // When a dialog closes, AppKit hands focus to the first text field (the
+        // selection time). Release it so Space, Undo and other keys reach the project.
+        .onChange(of: model.alert == nil) { _, closed in if closed { Self.releaseFocus() } }
+        .onChange(of: model.sheet == nil) { _, closed in if closed { Self.releaseFocus() } }
         .navigationTitle(model.windowTitle)
         .dropDestination(for: URL.self) { urls, _ in
             model.open(urls: urls)

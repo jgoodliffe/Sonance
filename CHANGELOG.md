@@ -9,6 +9,7 @@
 
 ### Fixed
 - Windows app version and the Mac build number were not bumped for 0.3.1.
+- Mac: after a dialog closed, the selection time field kept keyboard focus, so Undo, Space and other shortcuts went to the field instead of the project.
 
 ## 0.3.1 — 2026-12-11
 

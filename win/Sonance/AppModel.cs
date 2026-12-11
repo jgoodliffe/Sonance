@@ -383,7 +383,9 @@ public sealed partial class AppModel
             int n = r["beats"]?.GetValue<int>() ?? 0;
             lines.Add(n > 0 ? $"{n} beats added to a new \"Beats\" label track." : "No beats found.");
         }
-        lines.Add("\nAnalysis is automatic and can be wrong, especially for busy mixes, slides between chords, or chords beyond major, minor and 7ths. Edit the labels to fix it.");
+        lines.Add(chords
+            ? "\nAnalysis is automatic and can be wrong, especially for busy mixes or chords beyond major, minor and 7ths. Edit the labels to fix it."
+            : "\nBeat finding is automatic and works best on music with a steady beat. Edit the labels to fix it.");
         Alert(chords ? "Chords, Key and Tempo" : "Beat Finder", string.Join("\n", lines));
     }
 
