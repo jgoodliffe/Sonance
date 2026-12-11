@@ -21,13 +21,14 @@ struct Variant {
 
 enum PlaylistKind {
     case master([Variant])
-    case media(segments: [URL])
+    /// `initSegment` is the fMP4 header (#EXT-X-MAP), which must precede the segments.
+    case media(segments: [URL], initSegment: URL?, encrypted: Bool)
 }
 
 /// Parse an HLS playlist into either a master (with variants) or media playlist.
 func parsePlaylist(_ text: String, baseURL: URL) -> PlaylistKind {
     let lines = text.split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-    guard lines.first == "#EXTM3U" else { return .media(segments: []) }
+    guard lines.first == "#EXTM3U" else { return .media(segments: [], initSegment: nil, encrypted: false) }
 
     // Master playlists list #EXT-X-STREAM-INF before each URI.
     var variants: [Variant] = []
@@ -44,7 +45,11 @@ func parsePlaylist(_ text: String, baseURL: URL) -> PlaylistKind {
 
     // Media playlist: collect segment URIs.
     let segments = lines.filter { !$0.hasPrefix("#") }.map { URL(string: $0, relativeTo: baseURL)! }
-    return .media(segments: segments)
+    let initSegment = lines.first { $0.hasPrefix("#EXT-X-MAP:") }
+        .flatMap { parseAttributes(String($0.dropFirst("#EXT-X-MAP:".count)))["URI"] }
+        .flatMap { URL(string: $0, relativeTo: baseURL) }
+    let encrypted = lines.contains { $0.hasPrefix("#EXT-X-KEY:") && !$0.contains("METHOD=NONE") }
+    return .media(segments: segments, initSegment: initSegment, encrypted: encrypted)
 }
 
 /// Parse a comma-separated KEY=VALUE,"quoted,value" attribute list.
@@ -174,11 +179,15 @@ func run() async throws {
         text = String(data: try await download(url), encoding: .utf8)!
     }
 
-    guard case let .media(segments) = parsePlaylist(text, baseURL: url) else {
+    guard case let .media(segments, initSegment, encrypted) = parsePlaylist(text, baseURL: url), !segments.isEmpty else {
         FileHandle.standardError.write(Data("Could not read media playlist.\n".utf8)); exit(1)
     }
+    guard !encrypted else {
+        FileHandle.standardError.write(Data("This stream is encrypted (#EXT-X-KEY); Hls2M4a only handles unencrypted streams.\n".utf8)); exit(1)
+    }
     print("Downloading \(segments.count) segments…")
-    let data = try await downloadSegments(segments)
+    var data = try await downloadSegments(segments)
+    if let initSegment { data.insert(try await download(initSegment), at: 0) }
     print("Remuxing to M4A…")
     try await remuxToM4a(segments: data, output: output)
     let size = (try? FileManager.default.attributesOfItem(atPath: output.path)[.size] as? Int) ?? 0
