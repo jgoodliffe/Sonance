@@ -130,6 +130,10 @@ pub fn catalog() -> Vec<EffectSpec> {
             fp("freq", "Frequency", 1.0, 20000.0, 60.0, "Hz"),
             fp("q", "Q (higher is narrower)", 0.1, 1000.0, 1.0, ""),
         ]),
+        e("vocal_removal", "Vocal Removal…", "effect", "EQ and Filters", vec![
+            cp("method", "Method", vec!["Mid/Side Split", "Center Notch"], 0),
+            fp("strength", "Strength", 0.0, 100.0, 85.0, "%"),
+        ]),
         // Delay and reverb
         e("echo", "Echo…", "effect", "Delay and Reverb", vec![
             fp("delay", "Delay time", 0.001, 30.0, 1.0, "s"),
@@ -380,6 +384,39 @@ fn in_place(t: &mut Track, id: &str, a: &Args, s0: i64, s1: i64, len: i64, rate:
                 let mut b = Biquad::notch(f, q, rate);
                 d.iter_mut().for_each(|x| *x = b.tick(*x));
             });
+        }
+        "vocal_removal" => {
+            // Vocals are mixed to the centre of a stereo track. Mid/Side keeps
+            // the difference (L − R) and drops the shared middle; Center Notch
+            // instead carves a narrow notch out of the centre of the spectrum,
+            // where vocal formants live. Mono tracks get the notch treatment.
+            let mid_side = a.i("method", 0) == 0;
+            let strength = (a.f("strength", 85.0) / 100.0) as f32;
+            if mid_side && t.nchannels >= 2 {
+                // process() visits one channel at a time: buffer L, then mix.
+                let mut left: Vec<f32> = vec![];
+                t.process(s0, s1, |d, ch, _| {
+                    if ch == 0 {
+                        left = d.to_vec();
+                    } else {
+                        for (x, y) in left.iter_mut().zip(d.iter_mut()) {
+                            let mid = (*x + *y) * 0.5;
+                            let side = (*x - *y) * 0.5;
+                            *x = mid * (1.0 - strength) + side * strength;
+                            *y = mid * (1.0 - strength) + side * strength;
+                        }
+                    }
+                });
+            } else {
+                // Centre notch: ~1 kHz, narrow Q — the heart of the vocal band.
+                let mut b = Biquad::notch(1000.0, 30.0, rate);
+                t.process(s0, s1, |d, _, _| {
+                    for x in d.iter_mut() {
+                        let n = b.tick(*x);
+                        *x = *x * (1.0 - strength) + n * strength;
+                    }
+                });
+            }
         }
         "bass_treble" => {
             let (bd, td, g) = (a.f("bass_db", 0.0), a.f("treble_db", 0.0), db(a.f("gain_db", 0.0)));

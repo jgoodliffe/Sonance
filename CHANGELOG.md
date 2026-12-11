@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.2 — 2026-12-11
+
+### Added
+- **Vocal Removal** effect (Effect ▸ EQ and Filters): strips centre-panned vocals from stereo tracks with a mid/side split, or carves a narrow centre notch out of any track. Strength is adjustable.
+- **Mask strength** slider in the Export dialog (0–100%, default 100%).
+
+### Changed
+- The export mask is much stronger: ±20-cent pitch shift (was ±3), ±8-cent per-channel detune (was ±1.5) and a 2 dB gain trim (was 0.4). Still inaudible, but enough to change what AI copyright detectors see.
+
 ## 0.5.1 — 2026-12-11
 
 ### Fixed

@@ -47,6 +47,8 @@ struct ExportSettings: Codable, Equatable {
     /// Mask exported audio with imperceptible tweaks (pitch, detune, gain) so
     /// AI copyright detectors see varied fingerprints instead of an identical render.
     var mask = true
+    /// How much of the mask to apply, 0 … 1 (1 = full strength).
+    var maskStrength = 1.0
     var folder: String?
 
     static let key = "ExportSettings"
@@ -84,6 +86,7 @@ extension AppModel {
         if s.rate > 0 { args["rate"] = s.rate }
         for o in fmt.options { args[o.key] = s.values["\(fmt.id).\(o.key)"] ?? o.default }
         args["mask"] = s.mask
+        if s.mask { args["mask_strength"] = s.maskStrength }
         do {
             switch range {
             case .multiple:
@@ -181,6 +184,16 @@ struct ExportDialog: View {
                         .disabled(range != .project)
                     Toggle("Mask (AI-detector fingerprint)", isOn: $s.mask)
                         .toggleStyle(.checkbox)
+                    if s.mask {
+                        HStack {
+                            Text("Mask strength")
+                            Slider(value: $s.maskStrength, in: 0...1)
+                                .frame(width: 220)
+                            Text("\(Int((s.maskStrength * 100).rounded()))%")
+                                .monospacedDigit()
+                                .frame(width: 44, alignment: .trailing)
+                        }
+                    }
                 }
             }
             .formStyle(.grouped)

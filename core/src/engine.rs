@@ -651,7 +651,10 @@ impl Engine {
         }
         let (rate, mut chans) = self.render_for_export(&src, a0, (b0 - a0) as usize, a);
         if b(a, "mask").unwrap_or(false) {
-            io::mask_audio(&mut chans, rate, 3.0, 1.5, 0.4);
+            // Strong mask: ±20-cent pitch shift, ±8-cent per-channel detune and
+            // a 2 dB gain trim — still inaudible, but a real fingerprint change.
+            let strength = f(a, "mask_strength").unwrap_or(1.0);
+            io::mask_audio(&mut chans, rate, 20.0, 8.0, 2.0, strength);
         }
         crate::export::write(Path::new(&path), rate, &chans, &opts)?;
         Ok(json!({"path": path, "rate": rate, "channels": chans.len(), "seconds": chans[0].len() as f64 / rate as f64}))
@@ -1037,7 +1040,8 @@ impl Engine {
             }
             let (rate, mut chans) = self.render_for_export(&src, s0, (s1 - s0) as usize, a);
             if b(a, "mask").unwrap_or(false) {
-                io::mask_audio(&mut chans, rate, 3.0, 1.5, 0.4);
+                let strength = f(a, "mask_strength").unwrap_or(1.0);
+                io::mask_audio(&mut chans, rate, 20.0, 8.0, 2.0, strength);
             }
             let path = dir.join(format!("{name}.{}", opts.format.ext()));
             crate::export::write(&path, rate, &chans, &opts)?;

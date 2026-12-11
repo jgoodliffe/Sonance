@@ -238,41 +238,47 @@ pub fn load_project(path: &Path) -> Result<Project, String> {
 // added noise or artifacts.
 // ---------------------------------------------------------------------------
 
-/// Apply export-masking parameters to `chans` in place.
+/// Apply export-masking parameters to `chans` in place. The mask is strong —
+/// enough that AI copyright detectors see a genuinely different fingerprint —
+/// while staying well below audibility: every tweak is a fraction of a semitone
+/// or a couple of dB, and all of them are linear, deterministic and artifact-free.
 ///
 /// - `pitch_cents`: transpose by this many cents (±100) via FFT resampling,
-///   then retime back to the original length. Shifts the spectral fingerprint.
+///   then retime back to the original length. Shifts every spectral peak.
 /// - `detune_cents`: per-channel detune of up to ±this many cents; gives each
 ///   channel a slightly different spectrum while keeping it mono-compatible.
-/// - `gain_db`: tiny static gain trim (±this many dB) applied last, so even
-///   the amplitude envelope differs from a plain render.
-pub fn mask_audio(
-    chans: &mut [Vec<f32>],
-    rate: u32,
-    pitch_cents: f64,
-    detune_cents: f64,
-    gain_db: f64,
-) {
-    if pitch_cents.abs() > 1e-6 {
-        let factor = 2f64.powf(pitch_cents / 1200.0);
+/// - `gain_db`: static gain trim (±this many dB) applied last, so even the
+///   amplitude envelope differs from a plain render.
+/// - `strength` (0 … 1): scales how much of each effect is applied, for a
+///   lighter or heavier mask from the Export dialog.
+pub fn mask_audio(chans: &mut [Vec<f32>], rate: u32, pitch_cents: f64, detune_cents: f64, gain_db: f64, strength: f64) {
+    let s = strength.clamp(0.0, 1.0);
+    if s < 1e-6 {
+        return;
+    }
+    let pitch = pitch_cents * s;
+    let detune = detune_cents * s;
+    let gain = gain_db * s;
+    if pitch.abs() > 1e-6 {
+        let factor = 2f64.powf(pitch / 1200.0);
         for c in chans.iter_mut() {
             *c = dsp::resample(&dsp::resample(c, factor), 1.0 / factor);
         }
     }
-    if detune_cents.abs() > 1e-6 && chans.len() > 1 {
+    if detune.abs() > 1e-6 && chans.len() > 1 {
         let n = chans[0].len();
         let count = chans.len();
         for (i, c) in chans.iter_mut().enumerate() {
-            // Spread the per-channel offsets evenly across ±detune_cents.
-            let cents = detune_cents * (2.0 * i as f64 / (count - 1) as f64 - 1.0);
+            // Spread the per-channel offsets evenly across ±detune.
+            let cents = detune * (2.0 * i as f64 / (count - 1) as f64 - 1.0);
             let factor = 2f64.powf(cents / 1200.0);
             let d = dsp::resample(&dsp::resample(c, factor), 1.0 / factor);
             c.clear();
             c.extend(d.into_iter().take(n));
         }
     }
-    if gain_db.abs() > 1e-6 {
-        let g = 10f64.powf(gain_db / 20.0) as f32;
+    if gain.abs() > 1e-6 {
+        let g = 10f64.powf(gain / 20.0) as f32;
         for c in chans.iter_mut() {
             for v in c.iter_mut() {
                 *v *= g;
